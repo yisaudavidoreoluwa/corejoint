@@ -1,0 +1,156 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "Profile",
+      "description": "Public community profile with no PII",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "handle": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_]+$" },
+        "role": { "type": "string", "enum": ["investor", "founder", "beginner"] },
+        "headline": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 600 },
+        "focus": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "seeking": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "offering": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "location": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "avatarUrl": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "visibility", "displayName", "handle", "role", "headline", "bio", "focus", "seeking", "offering", "location", "avatarUrl", "createdAt", "updatedAt"]
+    },
+    "PrivateAccount": {
+      "title": "PrivateAccount",
+      "description": "Owner-only account metadata and saved bookmarks",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "bookmarkedPostIds": { "type": "array", "description": "Up to 50 saved post IDs" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "bookmarkedPostIds", "updatedAt"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "Community feed entry or startup pitch",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorRole": { "type": "string", "enum": ["investor", "founder", "beginner"] },
+        "authorHeadline": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "authorAvatarUrl": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "category": { "type": "string", "enum": ["pitch", "build_log", "question", "thesis"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "codeSnippet": { "type": "string", "minLength": 0, "maxLength": 1200 },
+        "tags": { "type": "array", "description": "Up to 5 short tags" },
+        "stage": { "type": "string", "enum": ["", "Idea", "Pre-Seed", "Seed", "Series A"] },
+        "fundingTarget": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "traction": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "visibility", "authorId", "authorName", "authorRole", "authorHeadline", "authorAvatarUrl", "category", "title", "body", "codeSnippet", "tags", "stage", "fundingTarget", "traction", "imageUrl", "likesCount", "commentsCount", "createdAt", "updatedAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Comment nested under a community post",
+      "type": "object",
+      "properties": {
+        "commentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorRole": { "type": "string", "enum": ["investor", "founder", "beginner"] },
+        "body": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commentId", "postId", "authorId", "authorName", "authorRole", "body", "createdAt"]
+    },
+    "PostLike": {
+      "title": "PostLike",
+      "description": "Single like record keyed by userId under a post",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "postId", "createdAt"]
+    },
+    "Connection": {
+      "title": "Connection",
+      "description": "Warm introduction or connection request between two members",
+      "type": "object",
+      "properties": {
+        "connectionId": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fromRole": { "type": "string", "enum": ["investor", "founder", "beginner"] },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "toRole": { "type": "string", "enum": ["investor", "founder", "beginner"] },
+        "note": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["connectionId", "fromUserId", "toUserId", "fromName", "fromRole", "toName", "toRole", "note", "status", "createdAt", "updatedAt"]
+    },
+    "AiOutput": {
+      "title": "AiOutput",
+      "description": "Private saved output from the AI Lab",
+      "type": "object",
+      "properties": {
+        "outputId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mode": { "type": "string", "enum": ["roast", "mashup", "decode"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "promptSummary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "resultSummary": { "type": "string", "minLength": 1, "maxLength": 2500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["outputId", "ownerId", "mode", "title", "promptSummary", "resultSummary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "Public discoverable profiles for investors, founders, and beginners (no PII)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateAccount" },
+      "description": "Owner-isolated private account data including email and saved pitch bookmarks."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Public community feed posts, startup pitches, build logs, and theses."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comments under a specific post."
+    },
+    "/posts/{postId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/PostLike" },
+      "description": "Per-user upvote records synchronized atomically with parent likesCount."
+    },
+    "/connections/{connectionId}": {
+      "schema": { "$ref": "#/entities/Connection" },
+      "description": "Connection requests visible strictly to sender and recipient."
+    },
+    "/aiOutputs/{outputId}": {
+      "schema": { "$ref": "#/entities/AiOutput" },
+      "description": "Saved AI Lab creations visible strictly to owner."
+    }
+  }
+}

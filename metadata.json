@@ -1,0 +1,6 @@
+{
+  "name": "Rupal — Social Dev & Startup Network",
+  "description": "Connect investors, startup founders, and tech beginners with embedded AI pitch roasts, startup mashups, and jargon decoding.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
