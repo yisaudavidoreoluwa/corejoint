@@ -6,6 +6,7 @@ import {
   getDocs,
   increment,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -13,6 +14,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { makeConnectionId, makeSafeId } from '../utils/platformLogic';
@@ -34,12 +36,89 @@ function toMs(val: unknown): number {
   return Date.now();
 }
 
+function reportSnapshotError(
+  error: unknown,
+  op: OperationType,
+  path: string,
+  onError?: (err: Error) => void,
+) {
+  try {
+    handleFirestoreError(error, op, path);
+  } catch (structuredErr) {
+    if (onError) {
+      onError(structuredErr instanceof Error ? structuredErr : new Error(String(error)));
+    }
+  }
+}
+
+function mapDocToProfile(d: Record<string, unknown>): MemberProfile {
+  return {
+    userId: String(d.userId || ''),
+    visibility: 'public',
+    displayName: String(d.displayName || 'Core Joint Builder'),
+    handle: String(d.handle || 'builder'),
+    role: (d.role as UserRole) || 'founder',
+    headline: String(d.headline || ''),
+    bio: String(d.bio || ''),
+    focus: String(d.focus || ''),
+    seeking: String(d.seeking || ''),
+    offering: String(d.offering || ''),
+    location: String(d.location || ''),
+    avatarUrl: String(d.avatarUrl || ''),
+    createdAtMs: toMs(d.createdAt),
+    updatedAtMs: toMs(d.updatedAt),
+  };
+}
+
+function mapDocToPost(d: Record<string, unknown>): FeedPost {
+  return {
+    postId: String(d.postId || ''),
+    visibility: 'public',
+    authorId: String(d.authorId || ''),
+    authorName: String(d.authorName || 'Core Joint Member'),
+    authorRole: (d.authorRole as UserRole) || 'founder',
+    authorHeadline: String(d.authorHeadline || ''),
+    authorAvatarUrl: String(d.authorAvatarUrl || ''),
+    category: (d.category as PostCategory) || 'build_log',
+    title: String(d.title || ''),
+    body: String(d.body || ''),
+    codeSnippet: String(d.codeSnippet || ''),
+    tags: Array.isArray(d.tags) ? (d.tags as string[]) : [],
+    stage: (d.stage as FundingStage) || '',
+    fundingTarget: String(d.fundingTarget || ''),
+    traction: String(d.traction || ''),
+    imageUrl: String(d.imageUrl || ''),
+    likesCount: Number(d.likesCount) || 0,
+    commentsCount: Number(d.commentsCount) || 0,
+    createdAtMs: toMs(d.createdAt),
+    updatedAtMs: toMs(d.updatedAt),
+    source: 'cloud',
+  };
+}
+
+function mapDocToConnection(d: Record<string, unknown>): ConnectionRecord {
+  return {
+    connectionId: String(d.connectionId || ''),
+    fromUserId: String(d.fromUserId || ''),
+    toUserId: String(d.toUserId || ''),
+    fromName: String(d.fromName || ''),
+    fromRole: (d.fromRole as UserRole) || 'founder',
+    toName: String(d.toName || ''),
+    toRole: (d.toRole as UserRole) || 'founder',
+    note: String(d.note || ''),
+    status: (d.status as ConnectionRecord['status']) || 'pending',
+    createdAtMs: toMs(d.createdAt),
+    updatedAtMs: toMs(d.updatedAt),
+  };
+}
+
 export async function ensureUserProfileAndAccount(params: {
   uid: string;
   email: string;
   displayName: string;
   photoURL: string;
-}): Promise<{ profile: MemberProfile; bookmarkedPostIds: string[] }> {
+  preferredRole?: UserRole;
+}): Promise<{ profile: MemberProfile; bookmarkedPostIds: string[]; isNewUser: boolean }> {
   const profilePath = `profiles/${params.uid}`;
   const privatePath = `users/${params.uid}/private/account`;
 
@@ -52,26 +131,20 @@ export async function ensureUserProfileAndAccount(params: {
     ]);
 
     let profile: MemberProfile;
+    let isNewUser = false;
     if (profileSnap.exists()) {
-      const d = profileSnap.data();
-      profile = {
-        userId: d.userId,
-        visibility: 'public',
-        displayName: d.displayName,
-        handle: d.handle,
-        role: d.role,
-        headline: d.headline,
-        bio: d.bio,
-        focus: d.focus,
-        seeking: d.seeking,
-        offering: d.offering,
-        location: d.location,
-        avatarUrl: d.avatarUrl,
-        createdAtMs: toMs(d.createdAt),
-        updatedAtMs: toMs(d.updatedAt),
-      };
+      profile = mapDocToProfile(profileSnap.data());
     } else {
-      const safeName = (params.displayName || 'Rupal Builder').trim().slice(0, 80);
+      isNewUser = true;
+      const role: UserRole = params.preferredRole || 'founder';
+      const defaultHeadline =
+        role === 'investor'
+          ? 'Investor on Core Joint'
+          : role === 'beginner'
+            ? 'Learning & building on Core Joint'
+            : 'Building on Core Joint';
+      const rawName = (params.displayName || '').trim().slice(0, 80);
+      const safeName = rawName.length >= 2 ? rawName : 'Core Joint Builder';
       const rawHandle = safeName.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 18) || 'builder';
       const handle = `${rawHandle}_${params.uid.slice(0, 4).replace(/[^a-zA-Z0-9]/g, 'x')}`;
       await setDoc(profileRef, {
@@ -79,12 +152,20 @@ export async function ensureUserProfileAndAccount(params: {
         visibility: 'public',
         displayName: safeName,
         handle,
-        role: 'founder',
-        headline: 'Building on Rupal',
+        role,
+        headline: defaultHeadline,
         bio: '',
         focus: 'Technology & Startups',
-        seeking: 'Co-builders, mentors, and feedback',
-        offering: 'Product curiosity and testing',
+        seeking:
+          role === 'investor'
+            ? 'High-conviction early founders'
+            : role === 'beginner'
+              ? 'Mentors, code feedback, and teammates'
+              : 'Co-builders, mentors, and feedback',
+        offering:
+          role === 'investor'
+            ? 'First checks and diligence feedback'
+            : 'Product curiosity and testing',
         location: 'Global',
         avatarUrl: (params.photoURL || '').slice(0, 400),
         createdAt: serverTimestamp(),
@@ -96,12 +177,20 @@ export async function ensureUserProfileAndAccount(params: {
         visibility: 'public',
         displayName: safeName,
         handle,
-        role: 'founder',
-        headline: 'Building on Rupal',
+        role,
+        headline: defaultHeadline,
         bio: '',
         focus: 'Technology & Startups',
-        seeking: 'Co-builders, mentors, and feedback',
-        offering: 'Product curiosity and testing',
+        seeking:
+          role === 'investor'
+            ? 'High-conviction early founders'
+            : role === 'beginner'
+              ? 'Mentors, code feedback, and teammates'
+              : 'Co-builders, mentors, and feedback',
+        offering:
+          role === 'investor'
+            ? 'First checks and diligence feedback'
+            : 'Product curiosity and testing',
         location: 'Global',
         avatarUrl: (params.photoURL || '').slice(0, 400),
         createdAtMs: now,
@@ -122,7 +211,7 @@ export async function ensureUserProfileAndAccount(params: {
       });
     }
 
-    return { profile, bookmarkedPostIds };
+    return { profile, bookmarkedPostIds, isNewUser };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `${profilePath} | ${privatePath}`);
   }
@@ -558,4 +647,203 @@ export async function deleteCloudAiOutput(outputId: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Real-time Firestore onSnapshot subscriptions (rule-compliant & bounded)    */
+/* -------------------------------------------------------------------------- */
+
+export function subscribeCloudPosts(
+  onUpdate: (posts: FeedPost[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const path = 'posts';
+  const q = query(collection(db, path), where('visibility', '==', 'public'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((docSnap) => mapDocToPost(docSnap.data()))
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(items);
+    },
+    (error) => reportSnapshotError(error, OperationType.LIST, path, onError),
+  );
+}
+
+export function subscribeCloudMembers(
+  onUpdate: (members: MemberProfile[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const path = 'profiles';
+  const q = query(collection(db, path), where('visibility', '==', 'public'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onUpdate(snap.docs.map((docSnap) => mapDocToProfile(docSnap.data())));
+    },
+    (error) => reportSnapshotError(error, OperationType.LIST, path, onError),
+  );
+}
+
+export function subscribeOwnProfile(
+  uid: string,
+  onUpdate: (profile: MemberProfile | null) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const path = `profiles/${uid}`;
+  return onSnapshot(
+    doc(db, 'profiles', uid),
+    (snap) => {
+      onUpdate(snap.exists() ? mapDocToProfile(snap.data()) : null);
+    },
+    (error) => reportSnapshotError(error, OperationType.GET, path, onError),
+  );
+}
+
+export function subscribePrivateAccount(
+  uid: string,
+  onUpdate: (bookmarkedPostIds: string[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const path = `users/${uid}/private/account`;
+  return onSnapshot(
+    doc(db, 'users', uid, 'private', 'account'),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate([]);
+        return;
+      }
+      const d = snap.data();
+      onUpdate(Array.isArray(d.bookmarkedPostIds) ? (d.bookmarkedPostIds as string[]) : []);
+    },
+    (error) => reportSnapshotError(error, OperationType.GET, path, onError),
+  );
+}
+
+export function subscribePostComments(
+  postId: string,
+  onUpdate: (comments: PostComment[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const path = `posts/${postId}/comments`;
+  const q = query(collection(db, path), where('postId', '==', postId), limit(40));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((dSnap) => {
+          const d = dSnap.data();
+          return {
+            commentId: String(d.commentId || dSnap.id),
+            postId: String(d.postId || postId),
+            authorId: String(d.authorId || ''),
+            authorName: String(d.authorName || 'Core Joint Member'),
+            authorRole: (d.authorRole as UserRole) || 'founder',
+            body: String(d.body || ''),
+            createdAtMs: toMs(d.createdAt),
+          };
+        })
+        .sort((a, b) => a.createdAtMs - b.createdAtMs);
+      onUpdate(items);
+    },
+    (error) => reportSnapshotError(error, OperationType.LIST, path, onError),
+  );
+}
+
+export function subscribeUserLikeForPost(
+  postId: string,
+  uid: string,
+  onUpdate: (liked: boolean) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const path = `posts/${postId}/likes/${uid}`;
+  return onSnapshot(
+    doc(db, 'posts', postId, 'likes', uid),
+    (snap) => {
+      onUpdate(snap.exists());
+    },
+    (error) => reportSnapshotError(error, OperationType.GET, path, onError),
+  );
+}
+
+export function subscribeUserConnections(
+  uid: string,
+  onUpdate: (connections: ConnectionRecord[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const path = 'connections';
+  const outgoing = new Map<string, ConnectionRecord>();
+  const incoming = new Map<string, ConnectionRecord>();
+
+  const emitMerged = () => {
+    const merged = new Map<string, ConnectionRecord>();
+    for (const [id, rec] of outgoing) merged.set(id, rec);
+    for (const [id, rec] of incoming) merged.set(id, rec);
+    onUpdate(Array.from(merged.values()).sort((a, b) => b.updatedAtMs - a.updatedAtMs));
+  };
+
+  const outQ = query(collection(db, path), where('fromUserId', '==', uid), limit(50));
+  const inQ = query(collection(db, path), where('toUserId', '==', uid), limit(50));
+
+  const unsubOut = onSnapshot(
+    outQ,
+    (snap) => {
+      outgoing.clear();
+      for (const dSnap of snap.docs) {
+        const rec = mapDocToConnection(dSnap.data());
+        if (rec.connectionId) outgoing.set(rec.connectionId, rec);
+      }
+      emitMerged();
+    },
+    (error) => reportSnapshotError(error, OperationType.LIST, path, onError),
+  );
+
+  const unsubIn = onSnapshot(
+    inQ,
+    (snap) => {
+      incoming.clear();
+      for (const dSnap of snap.docs) {
+        const rec = mapDocToConnection(dSnap.data());
+        if (rec.connectionId) incoming.set(rec.connectionId, rec);
+      }
+      emitMerged();
+    },
+    (error) => reportSnapshotError(error, OperationType.LIST, path, onError),
+  );
+
+  return () => {
+    unsubOut();
+    unsubIn();
+  };
+}
+
+export function subscribeUserAiOutputs(
+  uid: string,
+  onUpdate: (records: AiLabRecord[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const path = 'aiOutputs';
+  const q = query(collection(db, path), where('ownerId', '==', uid), limit(30));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((dSnap) => {
+          const d = dSnap.data();
+          return {
+            outputId: String(d.outputId || dSnap.id),
+            ownerId: String(d.ownerId || uid),
+            mode: (d.mode as AiLabMode) || 'decode',
+            title: String(d.title || ''),
+            promptSummary: String(d.promptSummary || ''),
+            resultSummary: String(d.resultSummary || ''),
+            createdAtMs: toMs(d.createdAt),
+          };
+        })
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(items);
+    },
+    (error) => reportSnapshotError(error, OperationType.LIST, path, onError),
+  );
 }

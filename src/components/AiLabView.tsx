@@ -149,12 +149,12 @@ export function AiLabView({
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-3 sm:space-y-8">
       {/* Editorial Hero Split */}
-      <section className="grid lg:grid-cols-12 border border-zinc-200 rounded-xl overflow-hidden bg-[#0B0B0B] text-white items-stretch">
-        <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-6">
+      <section className="grid lg:grid-cols-12 rounded-2xl sm:rounded-3xl overflow-hidden bg-[#0B0B0B] text-white shadow-rupal-dark items-stretch">
+        <div className="lg:col-span-7 p-4 sm:p-9 flex flex-col justify-between gap-5 sm:gap-6">
           <div>
-            <p className="text-xs font-semibold text-[#FF6B7F] mb-2">Interactive Playground</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#FF6B7F] mb-2">Interactive Playground</p>
             <h2 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight leading-tight mb-3">
               Sharp feedback, wild ideas, and zero-jargon answers.
             </h2>
@@ -162,15 +162,15 @@ export function AiLabView({
               Test a pitch before talking to partners, spin a ridiculous startup concept with your friends, or translate investor slang into plain English.
             </p>
           </div>
-          <div className="flex flex-wrap gap-1.5 p-1 bg-white/10 rounded-lg self-start">
+          <div className="flex flex-wrap gap-1.5 p-1.5 bg-white/10 rounded-2xl self-start">
             {TABS.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-4 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTab === tab.id
-                    ? 'bg-[#B3001B] text-white'
+                    ? 'bg-[#B3001B] text-white shadow-rupal-crimson'
                     : 'text-zinc-200 hover:bg-white/10 hover:text-white'
                 }`}
               >
@@ -194,11 +194,11 @@ export function AiLabView({
 
       {/* Active Tool Workspace */}
       {activeTab === 'roast' && (
-        <section className="grid lg:grid-cols-12 gap-8 items-stretch">
-          <form onSubmit={handleRunRoast} className="lg:col-span-5 space-y-4">
+        <section className="grid lg:grid-cols-12 gap-3 sm:gap-7 items-stretch">
+          <form onSubmit={handleRunRoast} className="lg:col-span-5 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-7 space-y-4">
             <div className="flex items-center gap-2">
               <Flame className="w-4 h-4 text-[#B3001B]" aria-hidden="true" />
-              <h3 className="font-display font-bold text-lg text-[#0B0B0B]">Pitch Roast & Glow-Up</h3>
+              <h3 className="font-display font-bold text-lg text-[#0B0B0B]">Pitch Roast &amp; Glow-Up</h3>
             </div>
             <p className="text-sm text-zinc-600">
               Get one ruthless venture partner laugh, your blindspot, and a crisp two-sentence rewrite.
@@ -213,7 +213,7 @@ export function AiLabView({
                 value={roastTitle}
                 onChange={(e) => setRoastTitle(e.target.value)}
                 placeholder="e.g. Kiln Grid"
-                className="w-full px-3.5 py-2.5 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none"
+                className="w-full px-4 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
               />
             </div>
             <div>
@@ -224,7 +224,7 @@ export function AiLabView({
                 id="roast-stage"
                 value={roastStage}
                 onChange={(e) => setRoastStage(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm border border-zinc-200 rounded-md bg-white focus:border-[#0B0B0B] outline-none"
+                className="w-full px-4 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
               >
                 <option value="Idea">Idea</option>
                 <option value="Pre-Seed">Pre-Seed</option>
@@ -242,20 +242,20 @@ export function AiLabView({
                 value={roastPitch}
                 onChange={(e) => setRoastPitch(e.target.value)}
                 placeholder="We are building an AI-powered platform that helps small coffee shops predict pastry waste using weather and local foot traffic..."
-                className="w-full px-3.5 py-2.5 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none resize-y"
+                className="w-full px-4 py-3 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none resize-y transition-all"
               />
             </div>
             {roastError && <p role="alert" className="text-xs text-[#B3001B]">{roastError}</p>}
             <button
               type="submit"
               disabled={roastLoading}
-              className="w-full px-5 py-2.5 text-sm font-semibold bg-[#B3001B] text-white rounded-md hover:bg-[#900016] transition-colors cursor-pointer disabled:opacity-60"
+              className="w-full px-5 py-3 text-sm font-semibold bg-[#B3001B] text-white rounded-2xl shadow-rupal-crimson hover:bg-[#900016] transition-all cursor-pointer disabled:opacity-60"
             >
               {roastLoading ? 'Roasting pitch...' : 'Roast My Pitch'}
             </button>
           </form>
 
-          <div className="lg:col-span-7 border border-zinc-200 rounded-xl p-6 min-h-[360px] h-full flex flex-col justify-between bg-white">
+          <div className="lg:col-span-7 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-7 min-h-[280px] sm:min-h-[360px] h-full flex flex-col justify-between">
             {roastResult ? (
               <div className="space-y-5">
                 <div>
@@ -267,34 +267,32 @@ export function AiLabView({
                     Whispered tagline: {roastResult.memeTagline}
                   </p>
                 </div>
-                <div className="border-t border-zinc-100 pt-4">
+                <div className="p-4 rounded-2xl bg-[#F5F5F7]">
                   <p className="text-xs font-semibold text-zinc-500 mb-1">Real Blindspot</p>
                   <p className="text-sm text-zinc-700 leading-relaxed">{roastResult.blindspot}</p>
                 </div>
-                <div className="border-t border-zinc-100 pt-4 bg-[#0B0B0B] text-white p-4 rounded-lg">
+                <div className="bg-[#0B0B0B] text-white p-5 rounded-2xl shadow-rupal-dark">
                   <p className="text-xs font-semibold text-[#FF6B7F] mb-1">Investor-Ready Glow-Up</p>
                   <p className="text-sm leading-relaxed text-zinc-100">{roastResult.glowUpPitch}</p>
                 </div>
-                <div className="border-t border-zinc-100 pt-4">
+                <div className="p-4 rounded-2xl bg-[#F5F5F7]">
                   <p className="text-xs font-semibold text-zinc-500 mb-1">Toughest Follow-Up Question</p>
                   <p className="text-sm font-medium text-[#0B0B0B]">{roastResult.investorQuestion}</p>
                 </div>
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onShareToFeed({
-                        category: 'pitch',
-                        title: roastTitle.trim() || 'Refined pitch after AI Roast',
-                        body: roastResult.glowUpPitch,
-                        tags: 'Pitch, Feedback',
-                      })
-                    }
-                    className="px-4 py-2 text-xs font-semibold bg-[#0B0B0B] text-white rounded-md hover:bg-[#B3001B] transition-colors cursor-pointer"
-                  >
-                    Share Glow-Up to Feed
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onShareToFeed({
+                      category: 'pitch',
+                      title: roastTitle.trim() || 'Refined pitch after AI Roast',
+                      body: roastResult.glowUpPitch,
+                      tags: 'Pitch, Feedback',
+                    })
+                  }
+                  className="px-5 py-2.5 text-xs font-semibold bg-[#0B0B0B] text-white rounded-xl shadow-rupal-dark hover:bg-[#B3001B] transition-all cursor-pointer"
+                >
+                  Share Glow-Up to Feed
+                </button>
               </div>
             ) : (
               <div className="m-auto text-center max-w-sm py-8">
@@ -311,17 +309,17 @@ export function AiLabView({
       )}
 
       {activeTab === 'mashup' && (
-        <section className="grid lg:grid-cols-12 gap-8 items-stretch">
-          <form onSubmit={handleRunMashup} className="lg:col-span-5 space-y-4">
+        <section className="grid lg:grid-cols-12 gap-3 sm:gap-7 items-stretch">
+          <form onSubmit={handleRunMashup} className="lg:col-span-5 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-7 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Lightbulb className="w-4 h-4 text-[#B3001B]" aria-hidden="true" />
-                <h3 className="font-display font-bold text-lg text-[#0B0B0B]">Startup Mashup Spinner</h3>
+                <h3 className="font-display font-bold text-lg text-[#0B0B0B]">Startup Mashup</h3>
               </div>
               <button
                 type="button"
                 onClick={handleRandomizeDomains}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0B0B0B] hover:text-[#B3001B] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F5F7] text-xs font-semibold text-[#0B0B0B] hover:text-[#B3001B] cursor-pointer"
               >
                 <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
                 Randomize
@@ -338,7 +336,7 @@ export function AiLabView({
                 id="domain-a"
                 value={domainA}
                 onChange={(e) => setDomainA(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm border border-zinc-200 rounded-md bg-white focus:border-[#0B0B0B] outline-none"
+                className="w-full px-4 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none"
               >
                 {MASHUP_DOMAINS.map((d) => (
                   <option key={d} value={d}>{d}</option>
@@ -353,7 +351,7 @@ export function AiLabView({
                 id="domain-b"
                 value={domainB}
                 onChange={(e) => setDomainB(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm border border-zinc-200 rounded-md bg-white focus:border-[#0B0B0B] outline-none"
+                className="w-full px-4 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none"
               >
                 {MASHUP_DOMAINS.map((d) => (
                   <option key={d} value={d}>{d}</option>
@@ -368,7 +366,7 @@ export function AiLabView({
                 id="mashup-vibe"
                 value={vibe}
                 onChange={(e) => setVibe(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm border border-zinc-200 rounded-md bg-white focus:border-[#0B0B0B] outline-none"
+                className="w-full px-4 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none"
               >
                 <option value="bold but surprisingly viable">Bold but surprisingly viable</option>
                 <option value="chaotic weekend hackathon project">Weekend hackathon project</option>
@@ -380,16 +378,16 @@ export function AiLabView({
             <button
               type="submit"
               disabled={mashupLoading}
-              className="w-full px-5 py-2.5 text-sm font-semibold bg-[#B3001B] text-white rounded-md hover:bg-[#900016] transition-colors cursor-pointer disabled:opacity-60"
+              className="w-full px-5 py-3 text-sm font-semibold bg-[#B3001B] text-white rounded-2xl shadow-rupal-crimson hover:bg-[#900016] transition-all cursor-pointer disabled:opacity-60"
             >
               {mashupLoading ? 'Spinning concept...' : 'Generate Startup Mashup'}
             </button>
           </form>
 
-          <div className="lg:col-span-7 border border-zinc-200 rounded-xl p-6 min-h-[360px] h-full flex flex-col justify-between bg-white">
+          <div className="lg:col-span-7 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-7 min-h-[280px] sm:min-h-[360px] h-full flex flex-col justify-between">
             {mashupResult ? (
               <div className="space-y-4">
-                <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-4">
+                <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="text-xs font-semibold text-[#B3001B] mb-1">
                       {domainA} · {domainB}
@@ -403,19 +401,19 @@ export function AiLabView({
                   </span>
                 </div>
                 <p className="text-[15px] text-zinc-700 leading-relaxed">{mashupResult.elevatorPitch}</p>
-                <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-100 text-sm">
-                  <div>
+                <div className="grid sm:grid-cols-2 gap-4 text-sm">
+                  <div className="p-4 rounded-2xl bg-[#F5F5F7]">
                     <p className="text-xs font-semibold text-zinc-500 mb-1">First Paying User</p>
                     <p className="text-[#0B0B0B]">{mashupResult.targetUser}</p>
                   </div>
-                  <div>
+                  <div className="p-4 rounded-2xl bg-[#F5F5F7]">
                     <p className="text-xs font-semibold text-zinc-500 mb-1">Week 1 Milestone</p>
                     <p className="text-[#0B0B0B]">{mashupResult.absurdMilestone}</p>
                   </div>
                 </div>
-                <div className="bg-zinc-50 p-4 rounded-lg text-sm text-zinc-700">
-                  <p className="text-xs font-semibold text-zinc-500 mb-1">Draft Launch Post</p>
-                  <p>{mashupResult.firstPost}</p>
+                <div className="bg-[#0B0B0B] text-white p-5 rounded-2xl shadow-rupal-dark text-sm">
+                  <p className="text-xs font-semibold text-[#FF6B7F] mb-1">Draft Launch Post</p>
+                  <p className="text-zinc-100">{mashupResult.firstPost}</p>
                 </div>
                 <button
                   type="button"
@@ -427,7 +425,7 @@ export function AiLabView({
                       tags: `${domainA}, ${domainB}, AI Mashup`,
                     })
                   }
-                  className="px-4 py-2 text-xs font-semibold bg-[#0B0B0B] text-white rounded-md hover:bg-[#B3001B] transition-colors cursor-pointer"
+                  className="px-5 py-2.5 text-xs font-semibold bg-[#0B0B0B] text-white rounded-xl shadow-rupal-dark hover:bg-[#B3001B] transition-all cursor-pointer"
                 >
                   Post Concept to Feed
                 </button>
@@ -447,8 +445,8 @@ export function AiLabView({
       )}
 
       {activeTab === 'decode' && (
-        <section className="grid lg:grid-cols-12 gap-8 items-stretch">
-          <form onSubmit={(e) => handleRunDecode(e)} className="lg:col-span-5 space-y-4">
+        <section className="grid lg:grid-cols-12 gap-3 sm:gap-7 items-stretch">
+          <form onSubmit={(e) => handleRunDecode(e)} className="lg:col-span-5 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-7 space-y-4">
             <div className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-[#B3001B]" aria-hidden="true" />
               <h3 className="font-display font-bold text-lg text-[#0B0B0B]">Jargon Decoder</h3>
@@ -466,7 +464,7 @@ export function AiLabView({
                 value={term}
                 onChange={(e) => setTerm(e.target.value)}
                 placeholder="e.g. SAFE with MFN clause"
-                className="w-full px-3.5 py-2.5 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none"
+                className="w-full px-4 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
               />
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -475,7 +473,7 @@ export function AiLabView({
                   key={preset}
                   type="button"
                   onClick={() => handleRunDecode(undefined, preset)}
-                  className="px-2.5 py-1.5 text-xs bg-zinc-100 hover:bg-[#0B0B0B] hover:text-white text-zinc-700 rounded-md transition-colors cursor-pointer"
+                  className="px-3 py-1.5 text-xs font-medium bg-[#F5F5F7] shadow-rupal-xs hover:bg-[#0B0B0B] hover:text-white text-zinc-700 rounded-xl transition-all cursor-pointer"
                 >
                   {preset}
                 </button>
@@ -491,20 +489,20 @@ export function AiLabView({
                 value={context}
                 onChange={(e) => setContext(e.target.value)}
                 placeholder="e.g. An investor email or backend README"
-                className="w-full px-3.5 py-2.5 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none"
+                className="w-full px-4 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
               />
             </div>
             {decodeError && <p role="alert" className="text-xs text-[#B3001B]">{decodeError}</p>}
             <button
               type="submit"
               disabled={decodeLoading}
-              className="w-full px-5 py-2.5 text-sm font-semibold bg-[#B3001B] text-white rounded-md hover:bg-[#900016] transition-colors cursor-pointer disabled:opacity-60"
+              className="w-full px-5 py-3 text-sm font-semibold bg-[#B3001B] text-white rounded-2xl shadow-rupal-crimson hover:bg-[#900016] transition-all cursor-pointer disabled:opacity-60"
             >
               {decodeLoading ? 'Decoding...' : 'Decode Term'}
             </button>
           </form>
 
-          <div className="lg:col-span-7 border border-zinc-200 rounded-xl p-6 min-h-[360px] h-full flex flex-col justify-between bg-white">
+          <div className="lg:col-span-7 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-7 min-h-[280px] sm:min-h-[360px] h-full flex flex-col justify-between">
             {decodeResult ? (
               <div className="space-y-4">
                 <div>
@@ -513,16 +511,16 @@ export function AiLabView({
                     {decodeResult.plainEnglish}
                   </p>
                 </div>
-                <div className="bg-zinc-50 p-4 rounded-lg">
+                <div className="bg-[#F5F5F7] p-5 rounded-2xl">
                   <p className="text-xs font-semibold text-zinc-500 mb-1">Everyday Analogy</p>
                   <p className="text-sm text-zinc-700 leading-relaxed">{decodeResult.analogy}</p>
                 </div>
-                <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-100 text-sm">
-                  <div>
+                <div className="grid sm:grid-cols-2 gap-4 text-sm">
+                  <div className="p-4 rounded-2xl bg-[#F5F5F7]">
                     <p className="text-xs font-semibold text-zinc-500 mb-1">Say This at Demo Day</p>
                     <p className="text-[#0B0B0B] italic">"{decodeResult.demoDayLine}"</p>
                   </div>
-                  <div>
+                  <div className="p-4 rounded-2xl bg-[#F5F5F7]">
                     <p className="text-xs font-semibold text-zinc-500 mb-1">Rookie Mistake</p>
                     <p className="text-zinc-700">{decodeResult.rookieMistake}</p>
                   </div>
@@ -531,7 +529,7 @@ export function AiLabView({
             ) : (
               <div className="m-auto text-center max-w-sm py-8">
                 <p className="font-display font-bold text-base text-[#0B0B0B] mb-1.5">
-                  No dumb questions on Rupal
+                  No dumb questions on Core Joint
                 </p>
                 <p className="text-sm text-zinc-500">
                   Pick a quick preset or paste any term you pretended to understand in a meeting.
@@ -543,16 +541,18 @@ export function AiLabView({
       )}
 
       {/* Saved Lab History */}
-      <section className="pt-4 border-t border-zinc-200">
-        <h3 className="font-display font-bold text-base text-[#0B0B0B] mb-4">
+      <section className="space-y-4">
+        <h3 className="font-display font-bold text-base text-[#0B0B0B]">
           Recent Lab Creations
         </h3>
         {history.length === 0 ? (
-          <p className="text-sm text-zinc-500">Run any AI Lab tool above to save creations here.</p>
+          <p className="text-sm text-zinc-500 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-6">
+            Run any AI Lab tool above to save creations here.
+          </p>
         ) : (
-          <div className="divide-y divide-zinc-100 border border-zinc-200 rounded-xl">
+          <div className="space-y-3">
             {history.map((item) => (
-              <div key={item.outputId} className="p-4 flex items-start justify-between gap-4">
+              <div key={item.outputId} className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-5 flex items-start justify-between gap-3 sm:gap-4">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-xs text-zinc-500 mb-1">
                     <span className="font-semibold text-[#B3001B] capitalize">{item.mode}</span>
@@ -566,7 +566,7 @@ export function AiLabView({
                   type="button"
                   onClick={() => onDeleteOutput(item.outputId)}
                   aria-label={`Delete saved item ${item.title}`}
-                  className="p-2 text-zinc-400 hover:text-[#B3001B] shrink-0 cursor-pointer"
+                  className="p-2 rounded-xl bg-[#F5F5F7] text-zinc-500 hover:text-[#B3001B] shrink-0 cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>

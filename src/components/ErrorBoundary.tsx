@@ -26,15 +26,15 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-white text-[#0B0B0B] flex items-center justify-center p-6">
-          <div className="max-w-md w-full border border-zinc-200 p-8">
-            <p className="text-xs font-medium text-[#B3001B] mb-2">Application Error</p>
-            <h1 className="text-2xl font-bold tracking-tight mb-3">Unable to render this view</h1>
+        <div className="min-h-screen bg-[#F5F5F7] text-[#0B0B0B] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white rounded-3xl shadow-rupal-lg p-8">
+            <p className="text-xs font-semibold text-[#B3001B] mb-2">Application Error</p>
+            <h1 className="font-display text-2xl font-bold tracking-tight mb-3">Unable to render this view</h1>
             <p className="text-sm text-zinc-600 mb-6 break-words">{this.state.message}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-4 py-2 text-sm font-medium bg-[#0B0B0B] text-white hover:bg-[#B3001B] transition-colors"
+              className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-[#0B0B0B] text-white shadow-rupal-dark hover:bg-[#B3001B] transition-colors cursor-pointer"
             >
               Reload Page
             </button>

@@ -38,3 +38,25 @@ export function runReplyWingman(payload: {
 }) {
   return postJson<WingmanResponse>('/api/ai/wingman', payload);
 }
+
+export async function fetchAgentPosts() {
+  const response = await fetch('/api/agent/posts');
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || `Failed to load web feed (${response.status}).`);
+  }
+  return data as import('../types/platform').AgentPostsResponse;
+}
+
+export async function triggerAgentSync(topic?: string) {
+  const response = await fetch('/api/agent/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ topic: topic || '' }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || `Web sync failed (${response.status}).`);
+  }
+  return data as import('../types/platform').AgentPostsResponse & { addedCount: number };
+}

@@ -60,13 +60,13 @@ export function RoastModal({ post, onClose, onSaveOutput }: RoastModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0B0B0B]/70 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#0B0B0B]/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="roast-modal-title"
     >
-      <div className="bg-white w-full max-w-xl rounded-xl border border-zinc-200 max-h-[88vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-200">
+      <div className="bg-white w-full sm:max-w-xl rounded-2xl sm:rounded-3xl shadow-rupal-lg max-h-[90dvh] overflow-y-auto">
+        <div className="flex items-center justify-between px-4 py-4 sm:px-7 sm:py-5">
           <div className="flex items-center gap-2 min-w-0">
             <Flame className="w-4 h-4 text-[#B3001B] shrink-0" aria-hidden="true" />
             <h2 id="roast-modal-title" className="font-display font-bold text-base text-[#0B0B0B] truncate">
@@ -77,13 +77,13 @@ export function RoastModal({ post, onClose, onSaveOutput }: RoastModalProps) {
             type="button"
             onClick={onClose}
             aria-label="Close AI roast modal"
-            className="p-1.5 text-zinc-500 hover:text-[#0B0B0B] cursor-pointer"
+            className="p-2 rounded-full bg-[#F5F5F7] text-zinc-600 hover:text-[#0B0B0B] cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="px-4 pb-5 sm:px-7 sm:pb-7 space-y-5">
           {loading && (
             <div className="py-10 text-center space-y-2">
               <p className="font-display font-bold text-sm text-[#0B0B0B]">
@@ -94,7 +94,7 @@ export function RoastModal({ post, onClose, onSaveOutput }: RoastModalProps) {
           )}
 
           {error && (
-            <div className="p-4 border border-[#B3001B]/30 bg-[#FDF2F4] rounded-lg">
+            <div className="p-4 bg-[#FDF2F4] rounded-2xl shadow-rupal-xs">
               <p className="text-sm text-[#B3001B]">{error}</p>
             </div>
           )}
@@ -110,15 +110,15 @@ export function RoastModal({ post, onClose, onSaveOutput }: RoastModalProps) {
                   Parody tagline: {result.memeTagline}
                 </p>
               </div>
-              <div className="border-t border-zinc-100 pt-4">
+              <div className="p-4 rounded-2xl bg-[#F5F5F7]">
                 <p className="text-xs font-semibold text-zinc-500 mb-1">Blindspot to Address</p>
                 <p className="text-sm text-zinc-700 leading-relaxed">{result.blindspot}</p>
               </div>
-              <div className="bg-[#0B0B0B] text-white p-4 rounded-lg">
+              <div className="bg-[#0B0B0B] text-white p-5 rounded-2xl shadow-rupal-dark">
                 <p className="text-xs font-semibold text-[#FF6B7F] mb-1">Glow-Up Rewrite</p>
                 <p className="text-sm leading-relaxed text-zinc-100">{result.glowUpPitch}</p>
               </div>
-              <div className="border-t border-zinc-100 pt-4">
+              <div className="p-4 rounded-2xl bg-[#F5F5F7]">
                 <p className="text-xs font-semibold text-zinc-500 mb-1">Tough Partner Question</p>
                 <p className="text-sm font-medium text-[#0B0B0B]">{result.investorQuestion}</p>
               </div>

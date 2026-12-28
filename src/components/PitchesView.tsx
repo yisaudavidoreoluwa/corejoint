@@ -17,7 +17,9 @@ interface PitchesViewProps {
   onToggleBookmark: (postId: string) => void;
   onAddComment: (postId: string, body: string) => Promise<void>;
   onExpandComments: (postId: string) => void;
+  onCollapseComments?: (postId: string) => void;
   onRoastPitch: (post: FeedPost) => void;
+  onOpenProfile?: (userId: string) => void;
 }
 
 const STAGES: (FundingStage | 'all')[] = ['all', 'Idea', 'Pre-Seed', 'Seed', 'Series A'];
@@ -35,7 +37,9 @@ export function PitchesView({
   onToggleBookmark,
   onAddComment,
   onExpandComments,
+  onCollapseComments,
   onRoastPitch,
+  onOpenProfile,
 }: PitchesViewProps) {
   const [stage, setStage] = useState<FundingStage | 'all'>('all');
   const [watchlistOnly, setWatchlistOnly] = useState(false);
@@ -44,32 +48,34 @@ export function PitchesView({
   const allPitchesCount = posts.filter((p) => p.category === 'pitch').length;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-zinc-100 rounded-lg">
+    <div className="space-y-3 sm:space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
+        <div className="flex items-center gap-1 p-1 sm:p-1.5 bg-white rounded-2xl shadow-rupal-sm overflow-x-auto no-scrollbar max-w-full">
           {STAGES.map((s) => (
             <button
               key={s}
               type="button"
               onClick={() => setStage(s)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                stage === s ? 'bg-[#0B0B0B] text-white' : 'text-zinc-600 hover:text-[#0B0B0B]'
+              className={`px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                stage === s
+                  ? 'bg-[#0B0B0B] text-white shadow-rupal-sm'
+                  : 'text-zinc-600 hover:text-[#0B0B0B]'
               }`}
             >
-              {s === 'all' ? 'All Stages' : s}
+              {s === 'all' ? 'All' : s}
             </button>
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setWatchlistOnly((prev) => !prev)}
             aria-pressed={watchlistOnly}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-2.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
               watchlistOnly
-                ? 'bg-[#0B0B0B] text-white border-[#0B0B0B]'
-                : 'border-zinc-200 text-zinc-700 hover:border-[#0B0B0B]'
+                ? 'bg-[#0B0B0B] text-white shadow-rupal-dark'
+                : 'bg-white text-[#0B0B0B] shadow-rupal-sm hover:shadow-rupal-md'
             }`}
           >
             <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
@@ -78,7 +84,7 @@ export function PitchesView({
           <button
             type="button"
             onClick={onNewPitch}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#B3001B] text-white rounded-md hover:bg-[#900016] transition-colors whitespace-nowrap cursor-pointer"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-2.5 text-xs font-semibold bg-[#B3001B] text-white rounded-xl shadow-rupal-crimson hover:bg-[#900016] transition-all whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             Submit Pitch
@@ -86,30 +92,30 @@ export function PitchesView({
         </div>
       </div>
 
-      {/* Deal flow summary row */}
-      <div className="grid grid-cols-3 gap-6 py-3 border-b border-zinc-100">
-        <div>
-          <p className="text-xs text-zinc-500 mb-0.5">Active Pitches</p>
-          <p className="font-display font-extrabold text-2xl text-[#0B0B0B] tabular-nums">
+      {/* Elevated KPI Strip */}
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+        <div className="bg-white rounded-2xl shadow-rupal-sm px-3 py-3 sm:p-5">
+          <p className="text-[11px] sm:text-xs text-zinc-500 mb-0.5 sm:mb-1 truncate">Pitches</p>
+          <p className="font-display font-extrabold text-xl sm:text-3xl text-[#0B0B0B] tabular-nums">
             {allPitchesCount}
           </p>
         </div>
-        <div>
-          <p className="text-xs text-zinc-500 mb-0.5">Saved Watchlist</p>
-          <p className="font-display font-extrabold text-2xl text-[#B3001B] tabular-nums">
+        <div className="bg-white rounded-2xl shadow-rupal-sm px-3 py-3 sm:p-5">
+          <p className="text-[11px] sm:text-xs text-zinc-500 mb-0.5 sm:mb-1 truncate">Watchlist</p>
+          <p className="font-display font-extrabold text-xl sm:text-3xl text-[#B3001B] tabular-nums">
             {bookmarkedIds.length}
           </p>
         </div>
-        <div>
-          <p className="text-xs text-zinc-500 mb-0.5">Showing Now</p>
-          <p className="font-display font-extrabold text-2xl text-[#0B0B0B] tabular-nums">
+        <div className="bg-white rounded-2xl shadow-rupal-sm px-3 py-3 sm:p-5">
+          <p className="text-[11px] sm:text-xs text-zinc-500 mb-0.5 sm:mb-1 truncate">Showing</p>
+          <p className="font-display font-extrabold text-xl sm:text-3xl text-[#0B0B0B] tabular-nums">
             {pitches.length}
           </p>
         </div>
       </div>
 
       {pitches.length === 0 ? (
-        <div className="py-16 text-center border border-zinc-200 rounded-xl space-y-3">
+        <div className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm py-14 px-4 sm:px-6 text-center space-y-3">
           <p className="font-display font-bold text-[#0B0B0B]">
             {watchlistOnly ? 'No bookmarked pitches yet' : 'No pitches match this filter'}
           </p>
@@ -124,14 +130,14 @@ export function PitchesView({
               setStage('all');
               setWatchlistOnly(false);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0B0B0B] text-white rounded-md hover:bg-[#B3001B] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold bg-[#0B0B0B] text-white rounded-xl shadow-rupal-dark hover:bg-[#B3001B] transition-all cursor-pointer"
           >
             <Flame className="w-3.5 h-3.5" aria-hidden="true" />
             Reset Filters
           </button>
         </div>
       ) : (
-        <div>
+        <div className="space-y-3 sm:space-y-5">
           {pitches.map((post) => (
             <PostCard
               key={post.postId}
@@ -145,7 +151,9 @@ export function PitchesView({
               onToggleBookmark={onToggleBookmark}
               onAddComment={onAddComment}
               onExpandComments={onExpandComments}
+              onCollapseComments={onCollapseComments}
               onRoastPitch={onRoastPitch}
+              onOpenProfile={onOpenProfile}
             />
           ))}
         </div>

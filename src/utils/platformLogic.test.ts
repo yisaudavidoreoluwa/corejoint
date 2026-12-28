@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeAnalyticsSummary,
   computeCommunityStats,
   filterMembers,
   filterPitches,
@@ -13,7 +14,7 @@ import {
   validatePostPayload,
   validateProfilePayload,
 } from './platformLogic';
-import type { ConnectionRecord, FeedPost, MemberProfile } from '../types/platform';
+import type { AiLabRecord, ConnectionRecord, FeedPost, MemberProfile, PostComment } from '../types/platform';
 
 const samplePosts: FeedPost[] = [
   {
@@ -148,10 +149,23 @@ const sampleConnections: ConnectionRecord[] = [
   },
 ];
 
-test('filterPosts narrows by category and search text', () => {
+test('filterPosts narrows by category, web source, and search text', () => {
   assert.equal(filterPosts(samplePosts, 'pitch', '').length, 1);
   assert.equal(filterPosts(samplePosts, 'all', 'safe note')[0]?.postId, 'p3');
   assert.equal(filterPosts(samplePosts, 'thesis', 'solar').length, 0);
+  const withWeb: FeedPost[] = [
+    ...samplePosts,
+    {
+      ...samplePosts[0],
+      postId: 'web_1',
+      source: 'web',
+      sourceName: 'Hacker News',
+      originalPoster: 'yc_founder',
+      sourceUrl: 'https://news.ycombinator.com/item?id=1',
+    },
+  ];
+  assert.equal(filterPosts(withWeb, 'web', '').length, 1);
+  assert.equal(filterPosts(withWeb, 'web', 'hacker news')[0]?.postId, 'web_1');
 });
 
 test('filterPitches handles stage and bookmarked watchlists', () => {
@@ -198,4 +212,77 @@ test('parseTagsInput, getInitials, and formatRelativeTime behave deterministical
   assert.equal(getInitials('Nadia Patel'), 'NP');
   assert.equal(formatRelativeTime(1000, 30000), 'Just now');
   assert.equal(formatRelativeTime(1000, 1000 + 3 * 60 * 60 * 1000), '3h ago');
+});
+
+test('computeAnalyticsSummary handles empty data safely', () => {
+  const summary = computeAnalyticsSummary({
+    posts: [],
+    members: [],
+    connections: [],
+    aiHistory: [],
+    commentsByPost: {},
+    currentUserId: 'me',
+    nowMs: Date.UTC(2026, 11, 28, 12, 0, 0),
+  });
+  assert.equal(summary.totalPosts, 0);
+  assert.equal(summary.totalEngagement, 0);
+  assert.equal(summary.avgEngagementPerPost, 0);
+  assert.equal(summary.timeline.length, 7);
+  assert.equal(summary.topPosts.length, 0);
+  assert.equal(summary.categories.length, 4);
+  assert.equal(summary.roles.length, 3);
+});
+
+test('computeAnalyticsSummary aggregates engagement, timeline, roles, and top posts accurately', () => {
+  const baseNow = Date.UTC(2026, 11, 28, 12, 0, 0);
+  const DAY = 24 * 60 * 60 * 1000;
+  const timedPosts: FeedPost[] = [
+    { ...samplePosts[0], authorId: 'me', createdAtMs: baseNow - DAY, likesCount: 10, commentsCount: 1 },
+    { ...samplePosts[1], createdAtMs: baseNow, likesCount: 30, commentsCount: 2 },
+    { ...samplePosts[2], createdAtMs: baseNow, likesCount: 5, commentsCount: 4 },
+  ];
+  const comments: Record<string, PostComment[]> = {
+    p1: [
+      { commentId: 'c1', postId: 'p1', authorId: 'u2', authorName: 'Nadia', authorRole: 'investor', body: 'Nice!', createdAtMs: baseNow },
+      { commentId: 'c2', postId: 'p1', authorId: 'u3', authorName: 'Kofi', authorRole: 'beginner', body: 'Agreed', createdAtMs: baseNow },
+    ],
+  };
+  const aiRecords: AiLabRecord[] = [
+    { outputId: 'a1', ownerId: 'me', mode: 'roast', title: 'Test', promptSummary: '', resultSummary: '', createdAtMs: baseNow },
+  ];
+
+  const summary = computeAnalyticsSummary({
+    posts: timedPosts,
+    members: sampleMembers,
+    connections: sampleConnections,
+    aiHistory: aiRecords,
+    commentsByPost: comments,
+    currentUserId: 'me',
+    nowMs: baseNow,
+  });
+
+  assert.equal(summary.totalPosts, 3);
+  assert.equal(summary.totalPitches, 1);
+  assert.equal(summary.totalLikes, 45);
+  // p1 uses loaded comments length (2) > stored commentsCount (1)
+  assert.equal(summary.totalComments, 8);
+  assert.equal(summary.totalEngagement, 53);
+  assert.equal(summary.avgEngagementPerPost, 17.7);
+  assert.equal(summary.myPostsCount, 1);
+  assert.equal(summary.myLikesReceived, 10);
+  assert.equal(summary.myCommentsReceived, 2);
+  assert.equal(summary.acceptedConnections, 1);
+  assert.equal(summary.pendingIncoming, 1);
+  assert.equal(summary.aiOutputsCount, 1);
+  // Top post: p2 score = 30 + 2*2 = 34 vs p1 score = 10 + 2*2 = 14 vs p3 score = 5 + 4*2 = 13
+  assert.equal(summary.topPosts[0]?.postId, 'p2');
+  assert.equal(summary.topPosts[1]?.postId, 'p1');
+  // Today bucket has 2 posts and 2 comments
+  const todayBucket = summary.timeline[summary.timeline.length - 1];
+  assert.equal(todayBucket?.posts, 2);
+  assert.equal(todayBucket?.comments, 2);
+  // Yesterday bucket has 1 post
+  assert.equal(summary.timeline[summary.timeline.length - 2]?.posts, 1);
+  assert.equal(summary.stageBreakdown[0]?.stage, 'Pre-Seed');
+  assert.equal(summary.stageBreakdown[0]?.count, 1);
 });

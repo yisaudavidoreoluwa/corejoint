@@ -188,7 +188,7 @@ service cloud.firestore {
 
     // Public community profiles (no PII)
     match /profiles/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && existing().visibility == 'public';
+      allow get: if isSignedIn() && isValidId(userId) && (userId == request.auth.uid || (resource != null && existing().visibility == 'public'));
       allow list: if isSignedIn() && resource.data.visibility == 'public';
       allow create: if isVerified() &&
         isValidId(userId) &&
@@ -234,7 +234,7 @@ service cloud.firestore {
 
     // Community posts and startup pitches
     match /posts/{postId} {
-      allow get: if isSignedIn() && isValidId(postId) && existing().visibility == 'public';
+      allow get: if isSignedIn() && isValidId(postId) && resource != null && existing().visibility == 'public';
       allow list: if isSignedIn() && resource.data.visibility == 'public';
       allow create: if isVerified() &&
         isValidId(postId) &&
@@ -323,6 +323,7 @@ service cloud.firestore {
     match /connections/{connectionId} {
       allow get: if isSignedIn() &&
         isValidConnectionId(connectionId) &&
+        resource != null &&
         (existing().fromUserId == request.auth.uid || existing().toUserId == request.auth.uid);
       allow list: if isSignedIn() &&
         (resource.data.fromUserId == request.auth.uid || resource.data.toUserId == request.auth.uid);
@@ -354,7 +355,7 @@ service cloud.firestore {
 
     // Private saved AI Lab outputs
     match /aiOutputs/{outputId} {
-      allow get: if isSignedIn() && isValidId(outputId) && existing().ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(outputId) && resource != null && existing().ownerId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isVerified() &&
         isValidId(outputId) &&

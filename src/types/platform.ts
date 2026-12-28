@@ -8,7 +8,57 @@ export type ConnectionStatus = 'pending' | 'accepted' | 'declined';
 
 export type AiLabMode = 'roast' | 'mashup' | 'decode';
 
-export type AppView = 'feed' | 'pitches' | 'people' | 'ai-lab' | 'connections';
+export type AppView = 'feed' | 'pitches' | 'people' | 'ai-lab' | 'analytics' | 'connections' | 'profile';
+
+export interface CategoryMetric {
+  category: PostCategory;
+  label: string;
+  posts: number;
+  likes: number;
+  comments: number;
+  engagement: number;
+  sharePct: number;
+}
+
+export interface RoleMetric {
+  role: UserRole;
+  label: string;
+  members: number;
+  posts: number;
+  likesReceived: number;
+  sharePct: number;
+}
+
+export interface TimelineBucket {
+  dayKey: string;
+  label: string;
+  posts: number;
+  comments: number;
+  likes: number;
+  totalActivity: number;
+}
+
+export interface AnalyticsSummary {
+  totalPosts: number;
+  totalPitches: number;
+  totalLikes: number;
+  totalComments: number;
+  totalEngagement: number;
+  avgEngagementPerPost: number;
+  activeMembers: number;
+  acceptedConnections: number;
+  pendingIncoming: number;
+  pendingOutgoing: number;
+  aiOutputsCount: number;
+  myPostsCount: number;
+  myLikesReceived: number;
+  myCommentsReceived: number;
+  categories: CategoryMetric[];
+  roles: RoleMetric[];
+  timeline: TimelineBucket[];
+  topPosts: FeedPost[];
+  stageBreakdown: { stage: string; count: number; likes: number }[];
+}
 
 export interface MemberProfile {
   userId: string;
@@ -58,7 +108,27 @@ export interface FeedPost {
   commentsCount: number;
   createdAtMs: number;
   updatedAtMs: number;
-  source?: 'seed' | 'cloud' | 'local';
+  source?: 'seed' | 'cloud' | 'local' | 'web';
+  sourceUrl?: string;
+  sourceName?: string;
+  originalPoster?: string;
+  discoveredAtMs?: number;
+}
+
+export interface AgentSyncStatus {
+  running: boolean;
+  lastRunAtMs: number | null;
+  nextRunAtMs: number | null;
+  intervalMinutes: number;
+  totalDiscovered: number;
+  lastAddedCount: number;
+  lastSummary: string;
+  lastError: string | null;
+}
+
+export interface AgentPostsResponse {
+  posts: FeedPost[];
+  status: AgentSyncStatus;
 }
 
 export interface ConnectionRecord {
@@ -112,4 +182,18 @@ export interface DecodeResponse {
 export interface WingmanResponse {
   suggestion: string;
   punchyAlternative: string;
+}
+
+export type PostReactionKey = 'back' | 'collab';
+
+export interface PostReactionState {
+  backedIds: string[];
+  collabIds: string[];
+}
+
+export interface OnboardingPreferences {
+  completed: boolean;
+  role: UserRole;
+  personaLabel: string;
+  interests: string[];
 }

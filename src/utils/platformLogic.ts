@@ -1,10 +1,15 @@
 import type {
+  AiLabRecord,
+  AnalyticsSummary,
+  CategoryMetric,
   ConnectionRecord,
   FeedPost,
   FundingStage,
   MemberProfile,
   PostCategory,
   PostComment,
+  RoleMetric,
+  TimelineBucket,
   UserRole,
 } from '../types/platform';
 
@@ -62,12 +67,16 @@ export function makeConnectionId(fromUserId: string, toUserId: string): string {
 
 export function filterPosts(
   posts: FeedPost[],
-  category: PostCategory | 'all',
+  category: PostCategory | 'all' | 'web',
   queryText: string,
 ): FeedPost[] {
   const q = queryText.trim().toLowerCase();
   return posts.filter((post) => {
-    if (category !== 'all' && post.category !== category) return false;
+    if (category === 'web') {
+      if (post.source !== 'web') return false;
+    } else if (category !== 'all' && post.category !== category) {
+      return false;
+    }
     if (!q) return true;
     const haystack = [
       post.title,
@@ -75,6 +84,8 @@ export function filterPosts(
       post.authorName,
       post.authorRole,
       post.stage,
+      post.sourceName ?? '',
+      post.originalPoster ?? '',
       ...post.tags,
     ]
       .join(' ')
@@ -283,7 +294,172 @@ export function getInitials(name: string): string {
     .split(/\s+/)
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() || '')
-    .join('') || 'R';
+    .join('') || 'C';
+}
+
+export function computeAnalyticsSummary(params: {
+  posts: FeedPost[];
+  members: MemberProfile[];
+  connections: ConnectionRecord[];
+  aiHistory: AiLabRecord[];
+  commentsByPost: Record<string, PostComment[]>;
+  currentUserId: string;
+  nowMs?: number;
+}): AnalyticsSummary {
+  const { posts, members, connections, aiHistory, commentsByPost, currentUserId } = params;
+  const nowMs = params.nowMs ?? Date.now();
+  const DAY = 24 * 60 * 60 * 1000;
+
+  const totalPosts = posts.length;
+  const totalPitches = posts.filter((p) => p.category === 'pitch').length;
+  const totalLikes = posts.reduce((acc, p) => acc + Math.max(0, p.likesCount || 0), 0);
+  const totalComments = posts.reduce((acc, p) => {
+    const loadedCount = commentsByPost[p.postId]?.length ?? 0;
+    return acc + Math.max(p.commentsCount || 0, loadedCount);
+  }, 0);
+  const totalEngagement = totalLikes + totalComments;
+  const avgEngagementPerPost = totalPosts > 0 ? Math.round((totalEngagement / totalPosts) * 10) / 10 : 0;
+
+  const myPosts = posts.filter((p) => p.authorId === currentUserId);
+  const myPostsCount = myPosts.length;
+  const myLikesReceived = myPosts.reduce((acc, p) => acc + Math.max(0, p.likesCount || 0), 0);
+  const myCommentsReceived = myPosts.reduce((acc, p) => {
+    const loadedCount = commentsByPost[p.postId]?.length ?? 0;
+    return acc + Math.max(p.commentsCount || 0, loadedCount);
+  }, 0);
+
+  const acceptedConnections = connections.filter(
+    (c) => c.status === 'accepted' && (c.fromUserId === currentUserId || c.toUserId === currentUserId),
+  ).length;
+  const pendingIncoming = connections.filter(
+    (c) => c.status === 'pending' && c.toUserId === currentUserId,
+  ).length;
+  const pendingOutgoing = connections.filter(
+    (c) => c.status === 'pending' && c.fromUserId === currentUserId,
+  ).length;
+
+  const categoryOrder: PostCategory[] = ['pitch', 'build_log', 'question', 'thesis'];
+  const categories: CategoryMetric[] = categoryOrder.map((category) => {
+    const matching = posts.filter((p) => p.category === category);
+    const likes = matching.reduce((acc, p) => acc + Math.max(0, p.likesCount || 0), 0);
+    const comments = matching.reduce((acc, p) => {
+      const loadedCount = commentsByPost[p.postId]?.length ?? 0;
+      return acc + Math.max(p.commentsCount || 0, loadedCount);
+    }, 0);
+    const engagement = likes + comments;
+    return {
+      category,
+      label: CATEGORY_LABELS[category],
+      posts: matching.length,
+      likes,
+      comments,
+      engagement,
+      sharePct: totalEngagement > 0 ? Math.round((engagement / totalEngagement) * 100) : 0,
+    };
+  });
+
+  const roleOrder: UserRole[] = ['investor', 'founder', 'beginner'];
+  const totalMembers = members.length;
+  const roles: RoleMetric[] = roleOrder.map((role) => {
+    const roleMembers = members.filter((m) => m.role === role);
+    const rolePosts = posts.filter((p) => p.authorRole === role);
+    const likesReceived = rolePosts.reduce((acc, p) => acc + Math.max(0, p.likesCount || 0), 0);
+    return {
+      role,
+      label: ROLE_LABELS[role],
+      members: roleMembers.length,
+      posts: rolePosts.length,
+      likesReceived,
+      sharePct: totalMembers > 0 ? Math.round((roleMembers.length / totalMembers) * 100) : 0,
+    };
+  });
+
+  // 7-day rolling timeline keyed in UTC day boundaries so tests are deterministic
+  const toDayKey = (ms: number) => {
+    const d = new Date(ms);
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  };
+  const timelineMap = new Map<string, TimelineBucket>();
+  for (let i = 6; i >= 0; i -= 1) {
+    const dayMs = nowMs - i * DAY;
+    const key = toDayKey(dayMs);
+    const d = new Date(dayMs);
+    const label = d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+    timelineMap.set(key, {
+      dayKey: key,
+      label,
+      posts: 0,
+      comments: 0,
+      likes: 0,
+      totalActivity: 0,
+    });
+  }
+
+  for (const post of posts) {
+    const key = toDayKey(post.createdAtMs);
+    const bucket = timelineMap.get(key);
+    if (bucket) {
+      bucket.posts += 1;
+      bucket.likes += Math.max(0, post.likesCount || 0);
+      bucket.totalActivity += 1 + Math.max(0, post.likesCount || 0);
+    }
+  }
+
+  for (const list of Object.values(commentsByPost)) {
+    for (const comment of list) {
+      const key = toDayKey(comment.createdAtMs);
+      const bucket = timelineMap.get(key);
+      if (bucket) {
+        bucket.comments += 1;
+        bucket.totalActivity += 1;
+      }
+    }
+  }
+
+  const timeline = Array.from(timelineMap.values());
+
+  const topPosts = [...posts]
+    .sort((a, b) => {
+      const scoreA = (a.likesCount || 0) + Math.max(a.commentsCount || 0, commentsByPost[a.postId]?.length ?? 0) * 2;
+      const scoreB = (b.likesCount || 0) + Math.max(b.commentsCount || 0, commentsByPost[b.postId]?.length ?? 0) * 2;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return b.createdAtMs - a.createdAtMs;
+    })
+    .slice(0, 5);
+
+  const stageNames: FundingStage[] = ['Idea', 'Pre-Seed', 'Seed', 'Series A'];
+  const stageBreakdown = stageNames
+    .map((stage) => {
+      const stagePosts = posts.filter((p) => p.category === 'pitch' && p.stage === stage);
+      return {
+        stage,
+        count: stagePosts.length,
+        likes: stagePosts.reduce((acc, p) => acc + Math.max(0, p.likesCount || 0), 0),
+      };
+    })
+    .filter((entry) => entry.count > 0);
+
+  return {
+    totalPosts,
+    totalPitches,
+    totalLikes,
+    totalComments,
+    totalEngagement,
+    avgEngagementPerPost,
+    activeMembers: totalMembers,
+    acceptedConnections,
+    pendingIncoming,
+    pendingOutgoing,
+    aiOutputsCount: aiHistory.length,
+    myPostsCount,
+    myLikesReceived,
+    myCommentsReceived,
+    categories,
+    roles,
+    timeline,
+    topPosts,
+    stageBreakdown,
+  };
 }
 
 export function sortCommentsChronological(comments: PostComment[]): PostComment[] {

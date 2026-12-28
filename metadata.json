@@ -1,6 +1,6 @@
 {
-  "name": "Rupal — Social Dev & Startup Network",
-  "description": "Connect investors, startup founders, and tech beginners with embedded AI pitch roasts, startup mashups, and jargon decoding.",
+  "name": "Core Joint — Built by Rupal Technologies Limited",
+  "description": "Core Joint connects public investors, startup founders, and tech beginners with live web-discovered pitches, AI pitch roasts, and real-time discussions. Built and developed by Rupal Technologies Limited.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

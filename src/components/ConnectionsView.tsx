@@ -13,6 +13,7 @@ interface ConnectionsViewProps {
   onRemoveConnection: (connectionId: string) => Promise<void>;
   onOpenPitch: (post: FeedPost) => void;
   onSignIn: () => void;
+  onOpenProfile?: (userId: string) => void;
 }
 
 export function ConnectionsView({
@@ -25,6 +26,7 @@ export function ConnectionsView({
   onRemoveConnection,
   onOpenPitch,
   onSignIn,
+  onOpenProfile,
 }: ConnectionsViewProps) {
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [handle, setHandle] = useState(profile.handle);
@@ -96,11 +98,11 @@ export function ConnectionsView({
   };
 
   return (
-    <div className="grid lg:grid-cols-12 gap-8 items-start">
+    <div className="grid lg:grid-cols-12 gap-3 sm:gap-7 items-start">
       {/* Left: Network lists */}
-      <div className="lg:col-span-7 space-y-8">
+      <div className="lg:col-span-7 space-y-3 sm:space-y-7">
         {!isSignedIn && (
-          <div className="bg-[#0B0B0B] text-white p-5 rounded-xl flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#0B0B0B] text-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl shadow-rupal-dark flex flex-wrap items-center justify-between gap-3 sm:gap-4">
             <div>
               <p className="font-display font-bold text-sm">Previewing as Guest</p>
               <p className="text-xs text-zinc-300 mt-0.5">
@@ -110,29 +112,33 @@ export function ConnectionsView({
             <button
               type="button"
               onClick={onSignIn}
-              className="px-4 py-2 text-xs font-semibold bg-[#B3001B] text-white rounded-md hover:bg-[#900016] whitespace-nowrap cursor-pointer"
+              className="px-5 py-2.5 text-xs font-semibold bg-[#B3001B] text-white rounded-xl shadow-rupal-crimson hover:bg-[#900016] whitespace-nowrap cursor-pointer"
             >
               Sign In
             </button>
           </div>
         )}
 
-        <section>
-          <h2 className="font-display font-bold text-lg text-[#0B0B0B] mb-3">
+        <section className="space-y-3">
+          <h2 className="font-display font-bold text-lg text-[#0B0B0B]">
             Incoming Requests <span className="text-sm font-normal text-zinc-500 tabular-nums">({incoming.length})</span>
           </h2>
           {incoming.length === 0 ? (
-            <p className="text-sm text-zinc-500 border border-zinc-200 rounded-xl p-5">
+            <p className="text-sm text-zinc-500 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-6">
               No pending invitations right now.
             </p>
           ) : (
-            <div className="divide-y divide-zinc-200 border border-zinc-200 rounded-xl">
+            <div className="space-y-3">
               {incoming.map((conn) => (
-                <div key={conn.connectionId} className="p-4 flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3 min-w-0">
+                <div key={conn.connectionId} className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+                  <button
+                    type="button"
+                    onClick={() => onOpenProfile?.(conn.fromUserId)}
+                    className={`flex items-center gap-3 min-w-0 text-left ${onOpenProfile ? 'cursor-pointer group' : ''}`}
+                  >
                     <Avatar name={conn.fromName} role={conn.fromRole} size="md" />
                     <div className="min-w-0">
-                      <p className="font-display font-bold text-sm text-[#0B0B0B]">
+                      <p className="font-display font-bold text-sm text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors">
                         {conn.fromName}
                         <span className="font-sans font-normal text-xs text-zinc-500 ml-2">
                           {ROLE_LABELS[conn.fromRole]}
@@ -140,19 +146,19 @@ export function ConnectionsView({
                       </p>
                       {conn.note && <p className="text-xs text-zinc-600 mt-0.5">{conn.note}</p>}
                     </div>
-                  </div>
+                  </button>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => onRespondConnection(conn.connectionId, 'accepted')}
-                      className="px-3.5 py-1.5 text-xs font-semibold bg-[#B3001B] text-white rounded-md hover:bg-[#900016] cursor-pointer"
+                      className="px-4 py-2 text-xs font-semibold bg-[#B3001B] text-white rounded-xl shadow-rupal-crimson hover:bg-[#900016] cursor-pointer"
                     >
                       Accept
                     </button>
                     <button
                       type="button"
                       onClick={() => onRespondConnection(conn.connectionId, 'declined')}
-                      className="px-3 py-1.5 text-xs font-medium text-zinc-600 hover:text-[#0B0B0B] cursor-pointer"
+                      className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#F5F5F7] text-zinc-600 hover:text-[#0B0B0B] cursor-pointer"
                     >
                       Decline
                     </button>
@@ -163,32 +169,37 @@ export function ConnectionsView({
           )}
         </section>
 
-        <section>
-          <h2 className="font-display font-bold text-lg text-[#0B0B0B] mb-3">
+        <section className="space-y-3">
+          <h2 className="font-display font-bold text-lg text-[#0B0B0B]">
             Connected Network <span className="text-sm font-normal text-zinc-500 tabular-nums">({accepted.length})</span>
           </h2>
           {accepted.length === 0 ? (
-            <p className="text-sm text-zinc-500 border border-zinc-200 rounded-xl p-5">
+            <p className="text-sm text-zinc-500 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-6">
               Accept an intro request or reach out to investors, founders, and beginners in People.
             </p>
           ) : (
-            <div className="divide-y divide-zinc-200 border border-zinc-200 rounded-xl">
+            <div className="space-y-3">
               {accepted.map((conn) => {
+                const otherId = conn.fromUserId === profile.userId ? conn.toUserId : conn.fromUserId;
                 const otherName = conn.fromUserId === profile.userId ? conn.toName : conn.fromName;
                 const otherRole = conn.fromUserId === profile.userId ? conn.toRole : conn.fromRole;
                 return (
-                  <div key={conn.connectionId} className="p-4 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0">
+                  <div key={conn.connectionId} className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-5 flex items-center justify-between gap-4">
+                    <button
+                      type="button"
+                      onClick={() => onOpenProfile?.(otherId)}
+                      className={`flex items-center gap-3 min-w-0 text-left ${onOpenProfile ? 'cursor-pointer group' : ''}`}
+                    >
                       <Avatar name={otherName} role={otherRole} size="md" />
                       <div>
-                        <p className="font-display font-bold text-sm text-[#0B0B0B]">{otherName}</p>
+                        <p className="font-display font-bold text-sm text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors">{otherName}</p>
                         <p className="text-xs text-zinc-500">{ROLE_LABELS[otherRole]} · Connected</p>
                       </div>
-                    </div>
+                    </button>
                     <button
                       type="button"
                       onClick={() => onRemoveConnection(conn.connectionId)}
-                      className="text-xs text-zinc-500 hover:text-[#B3001B] cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] text-xs font-medium text-zinc-500 hover:text-[#B3001B] cursor-pointer"
                     >
                       Remove
                     </button>
@@ -200,24 +211,28 @@ export function ConnectionsView({
         </section>
 
         {outgoing.length > 0 && (
-          <section>
-            <h2 className="font-display font-bold text-base text-[#0B0B0B] mb-3">
+          <section className="space-y-3">
+            <h2 className="font-display font-bold text-base text-[#0B0B0B]">
               Sent Requests <span className="text-sm font-normal text-zinc-500 tabular-nums">({outgoing.length})</span>
             </h2>
-            <div className="divide-y divide-zinc-200 border border-zinc-200 rounded-xl">
+            <div className="space-y-3">
               {outgoing.map((conn) => (
-                <div key={conn.connectionId} className="p-4 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
+                <div key={conn.connectionId} className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 flex items-center justify-between gap-4">
+                  <button
+                    type="button"
+                    onClick={() => onOpenProfile?.(conn.toUserId)}
+                    className={`flex items-center gap-3 text-left ${onOpenProfile ? 'cursor-pointer group' : ''}`}
+                  >
                     <Avatar name={conn.toName} role={conn.toRole} size="sm" />
                     <div>
-                      <p className="text-sm font-semibold text-[#0B0B0B]">{conn.toName}</p>
+                      <p className="text-sm font-semibold text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors">{conn.toName}</p>
                       <p className="text-xs text-zinc-500">{ROLE_LABELS[conn.toRole]} · Pending</p>
                     </div>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     onClick={() => onRemoveConnection(conn.connectionId)}
-                    className="text-xs text-zinc-500 hover:text-[#B3001B] cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] text-xs font-medium text-zinc-500 hover:text-[#B3001B] cursor-pointer"
                   >
                     Withdraw
                   </button>
@@ -227,18 +242,18 @@ export function ConnectionsView({
           </section>
         )}
 
-        <section>
-          <h2 className="font-display font-bold text-lg text-[#0B0B0B] mb-3">
-            Saved Pitches & Posts <span className="text-sm font-normal text-zinc-500 tabular-nums">({bookmarkedPosts.length})</span>
+        <section className="space-y-3">
+          <h2 className="font-display font-bold text-lg text-[#0B0B0B]">
+            Saved Pitches &amp; Posts <span className="text-sm font-normal text-zinc-500 tabular-nums">({bookmarkedPosts.length})</span>
           </h2>
           {bookmarkedPosts.length === 0 ? (
-            <p className="text-sm text-zinc-500 border border-zinc-200 rounded-xl p-5">
+            <p className="text-sm text-zinc-500 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-6">
               Bookmark any post or pitch in the feed to revisit it here.
             </p>
           ) : (
-            <div className="divide-y divide-zinc-200 border border-zinc-200 rounded-xl">
+            <div className="space-y-3">
               {bookmarkedPosts.map((post) => (
-                <div key={post.postId} className="p-4 flex items-center justify-between gap-4">
+                <div key={post.postId} className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-5 flex items-center justify-between gap-4">
                   <div className="min-w-0">
                     <p className="text-sm font-display font-bold text-[#0B0B0B] truncate">{post.title}</p>
                     <p className="text-xs text-zinc-500">
@@ -249,7 +264,7 @@ export function ConnectionsView({
                   <button
                     type="button"
                     onClick={() => onOpenPitch(post)}
-                    className="text-xs font-semibold text-[#B3001B] hover:underline whitespace-nowrap cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-xl bg-[#FDF2F4] text-xs font-semibold text-[#B3001B] hover:bg-[#B3001B] hover:text-white transition-all whitespace-nowrap cursor-pointer"
                   >
                     View
                   </button>
@@ -260,35 +275,43 @@ export function ConnectionsView({
         </section>
       </div>
 
-      {/* Right: My Profile & Role Switcher */}
+      {/* Right: Quick Profile Editor */}
       <form
         onSubmit={handleSave}
-        className="lg:col-span-5 border border-zinc-200 rounded-xl p-6 space-y-4 bg-white"
+        className="lg:col-span-5 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-md p-4 sm:p-7 space-y-4"
       >
-        <div className="flex items-center gap-3 pb-3 border-b border-zinc-100">
-          <Avatar name={displayName || profile.displayName} src={profile.avatarUrl} role={role} size="lg" />
-          <div>
-            <h2 className="font-display font-bold text-base text-[#0B0B0B]">Your Profile</h2>
-            <p className="text-xs text-zinc-500">Switch roles anytime as your journey evolves.</p>
+        <div className="flex items-center justify-between gap-3 pb-1">
+          <div className="flex items-center gap-3">
+            <Avatar name={displayName || profile.displayName} src={profile.avatarUrl} role={role} size="lg" />
+            <div>
+              <h2 className="font-display font-bold text-base text-[#0B0B0B]">Your Profile</h2>
+              <p className="text-xs text-zinc-500">Switch roles anytime.</p>
+            </div>
           </div>
+          {onOpenProfile && (
+            <button
+              type="button"
+              onClick={() => onOpenProfile(profile.userId)}
+              className="text-xs font-semibold text-[#B3001B] hover:underline whitespace-nowrap cursor-pointer"
+            >
+              Full View
+            </button>
+          )}
         </div>
 
-        <div>
-          <span className="block text-xs font-semibold text-[#0B0B0B] mb-1.5">Role</span>
-          <div className="grid grid-cols-3 gap-1 p-1 bg-zinc-100 rounded-lg">
-            {(['investor', 'founder', 'beginner'] as UserRole[]).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setRole(r)}
-                className={`py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                  role === r ? 'bg-[#0B0B0B] text-white' : 'text-zinc-600 hover:text-[#0B0B0B]'
-                }`}
-              >
-                {ROLE_LABELS[r]}
-              </button>
-            ))}
-          </div>
+        <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-[#F5F5F7] rounded-2xl shadow-rupal-xs">
+          {(['investor', 'founder', 'beginner'] as UserRole[]).map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => setRole(r)}
+              className={`py-2 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
+                role === r ? 'bg-[#0B0B0B] text-white shadow-rupal-sm' : 'text-zinc-600 hover:text-[#0B0B0B]'
+              }`}
+            >
+              {ROLE_LABELS[r]}
+            </button>
+          ))}
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -301,7 +324,7 @@ export function ConnectionsView({
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none"
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
             />
           </div>
           <div>
@@ -313,7 +336,7 @@ export function ConnectionsView({
               type="text"
               value={handle}
               onChange={(e) => setHandle(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-zinc-200 rounded-md font-mono focus:border-[#0B0B0B] outline-none"
+              className="w-full px-3.5 py-2.5 text-sm font-mono rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
             />
           </div>
         </div>
@@ -327,7 +350,7 @@ export function ConnectionsView({
             type="text"
             value={headline}
             onChange={(e) => setHeadline(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none"
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
           />
         </div>
 
@@ -340,7 +363,7 @@ export function ConnectionsView({
             rows={2}
             value={bio}
             onChange={(e) => setBio(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none resize-none"
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none resize-none transition-all"
           />
         </div>
 
@@ -354,7 +377,7 @@ export function ConnectionsView({
               type="text"
               value={focus}
               onChange={(e) => setFocus(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none"
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
             />
           </div>
           <div>
@@ -366,7 +389,7 @@ export function ConnectionsView({
               type="text"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none"
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
             />
           </div>
         </div>
@@ -380,7 +403,7 @@ export function ConnectionsView({
             type="text"
             value={seeking}
             onChange={(e) => setSeeking(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none"
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
           />
         </div>
 
@@ -393,17 +416,17 @@ export function ConnectionsView({
             type="text"
             value={offering}
             onChange={(e) => setOffering(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none"
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
           />
         </div>
 
         {profileError && <p role="alert" className="text-xs text-[#B3001B]">{profileError}</p>}
-        {savedBanner && <p className="text-xs font-medium text-[#0B0B0B]">Profile saved.</p>}
+        {savedBanner && <p className="text-xs font-semibold text-[#0B0B0B]">Profile saved.</p>}
 
         <button
           type="submit"
           disabled={saving}
-          className="w-full py-2.5 text-sm font-semibold bg-[#0B0B0B] text-white rounded-md hover:bg-[#B3001B] transition-colors cursor-pointer disabled:opacity-60"
+          className="w-full py-3 text-sm font-semibold bg-[#0B0B0B] text-white rounded-2xl shadow-rupal-dark hover:bg-[#B3001B] transition-all cursor-pointer disabled:opacity-60"
         >
           {saving ? 'Saving...' : 'Save Profile'}
         </button>

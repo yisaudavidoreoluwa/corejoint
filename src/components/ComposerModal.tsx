@@ -127,37 +127,37 @@ export function ComposerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0B0B0B]/70 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#0B0B0B]/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="composer-title"
     >
-      <div className="bg-white w-full max-w-2xl rounded-xl border border-zinc-200 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-200">
+      <div className="bg-white w-full sm:max-w-2xl rounded-2xl sm:rounded-3xl shadow-rupal-lg max-h-[92dvh] overflow-y-auto">
+        <div className="flex items-center justify-between px-4 py-4 sm:px-7 sm:py-5">
           <h2 id="composer-title" className="font-display font-bold text-lg text-[#0B0B0B]">
-            Publish to Rupal
+            Publish to Core Joint
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close post composer"
-            className="p-2 text-zinc-500 hover:text-[#0B0B0B] cursor-pointer"
+            className="p-2 rounded-full bg-[#F5F5F7] text-zinc-600 hover:text-[#0B0B0B] cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+        <form onSubmit={handleSubmit} className="px-4 pb-5 sm:px-7 sm:pb-7 space-y-4 sm:space-y-5">
           {/* Category segmented control */}
-          <div className="flex flex-wrap gap-1.5 p-1 bg-zinc-100 rounded-lg">
+          <div className="flex flex-wrap gap-1.5 p-1.5 bg-[#F5F5F7] rounded-2xl shadow-rupal-xs">
             {CATEGORIES.map((item) => (
               <button
                 key={item.value}
                 type="button"
                 onClick={() => setCategory(item.value)}
-                className={`flex-1 min-w-[110px] px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                className={`flex-1 min-w-[110px] px-3 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
                   category === item.value
-                    ? 'bg-[#0B0B0B] text-white'
+                    ? 'bg-[#0B0B0B] text-white shadow-rupal-sm'
                     : 'text-zinc-600 hover:text-[#0B0B0B]'
                 }`}
               >
@@ -182,7 +182,7 @@ export function ComposerModal({
                     ? 'How do early startups handle API rate limits?'
                     : 'What we shipped this week and what broke'
               }
-              className="w-full px-3.5 py-2.5 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none"
+              className="w-full px-4 py-3 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
             />
           </div>
 
@@ -195,7 +195,7 @@ export function ComposerModal({
                 type="button"
                 onClick={handlePolishWithAi}
                 disabled={polishing}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#B3001B] hover:text-[#900016] cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B3001B] hover:text-[#900016] cursor-pointer disabled:opacity-50"
               >
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                 {polishing ? 'Sharpening...' : 'Sharpen with AI'}
@@ -207,12 +207,12 @@ export function ComposerModal({
               value={body}
               onChange={(e) => setBody(e.target.value)}
               placeholder="Explain the problem, what you built or learned, and the kind of feedback or intros you want..."
-              className="w-full px-3.5 py-2.5 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none resize-y"
+              className="w-full px-4 py-3 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none resize-y transition-all"
             />
           </div>
 
           {category === 'pitch' && (
-            <div className="grid sm:grid-cols-3 gap-4 pt-1">
+            <div className="grid sm:grid-cols-3 gap-4">
               <div>
                 <label htmlFor="pitch-stage" className="block text-xs font-semibold text-[#0B0B0B] mb-1.5">
                   Stage
@@ -221,7 +221,7 @@ export function ComposerModal({
                   id="pitch-stage"
                   value={stage}
                   onChange={(e) => setStage(e.target.value as FundingStage)}
-                  className="w-full px-3 py-2.5 text-sm border border-zinc-200 rounded-md bg-white focus:border-[#0B0B0B] outline-none"
+                  className="w-full px-4 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
                 >
                   {STAGES.map((s) => (
                     <option key={s} value={s}>
@@ -240,7 +240,7 @@ export function ComposerModal({
                   value={fundingTarget}
                   onChange={(e) => setFundingTarget(e.target.value)}
                   placeholder="$750K"
-                  className="w-full px-3 py-2.5 text-sm border border-zinc-200 rounded-md font-mono focus:border-[#0B0B0B] outline-none"
+                  className="w-full px-4 py-2.5 text-sm font-mono rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
                 />
               </div>
               <div>
@@ -253,7 +253,7 @@ export function ComposerModal({
                   value={traction}
                   onChange={(e) => setTraction(e.target.value)}
                   placeholder="12 pilots · $8K MRR"
-                  className="w-full px-3 py-2.5 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none"
+                  className="w-full px-4 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
                 />
               </div>
             </div>
@@ -270,7 +270,7 @@ export function ComposerModal({
                 value={codeSnippet}
                 onChange={(e) => setCodeSnippet(e.target.value)}
                 placeholder="Paste a short snippet if you want technical feedback..."
-                className="w-full px-3.5 py-2.5 text-xs font-mono border border-zinc-200 rounded-md bg-zinc-50 focus:border-[#0B0B0B] outline-none"
+                className="w-full px-4 py-3 text-xs font-mono rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
               />
             </div>
           )}
@@ -285,7 +285,7 @@ export function ComposerModal({
               value={tagsRaw}
               onChange={(e) => setTagsRaw(e.target.value)}
               placeholder="Fintech, AI, Pre-Seed"
-              className="w-full px-3.5 py-2.5 text-sm border border-zinc-200 rounded-md focus:border-[#0B0B0B] outline-none"
+              className="w-full px-4 py-2.5 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
             />
           </div>
 
@@ -295,18 +295,18 @@ export function ComposerModal({
             </p>
           )}
 
-          <div className="flex items-center justify-end gap-3 pt-2 border-t border-zinc-100">
+          <div className="flex items-center justify-end gap-3 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-zinc-600 hover:text-[#0B0B0B] cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-[#F5F5F7] text-xs font-semibold text-zinc-600 hover:text-[#0B0B0B] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2 text-sm font-semibold bg-[#B3001B] text-white rounded-md hover:bg-[#900016] transition-colors cursor-pointer disabled:opacity-50"
+              className="px-6 py-2.5 text-xs font-semibold bg-[#B3001B] text-white rounded-xl shadow-rupal-crimson hover:bg-[#900016] transition-all cursor-pointer disabled:opacity-50"
             >
               {submitting ? 'Publishing...' : 'Publish Post'}
             </button>

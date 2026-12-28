@@ -2,12 +2,12 @@
 
 @theme {
   --color-rupal-white: #FFFFFF;
+  --color-rupal-canvas: #F5F5F7;
   --color-rupal-black: #0B0B0B;
   --color-rupal-crimson: #B3001B;
   --color-rupal-crimson-hover: #900016;
   --color-rupal-crimson-soft: #FDF2F4;
-  --color-rupal-surface: #F7F7F8;
-  --color-rupal-border: #E4E4E7;
+  --color-rupal-surface: #F0F0F3;
   --color-rupal-ink: #0B0B0B;
   --color-rupal-muted: #52525B;
   --color-rupal-subtle: #71717A;
@@ -19,7 +19,7 @@
 
 @layer base {
   html {
-    background-color: #FFFFFF;
+    background-color: #F5F5F7;
     color: #0B0B0B;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
@@ -28,7 +28,7 @@
 
   body {
     margin: 0;
-    background-color: #FFFFFF;
+    background-color: #F5F5F7;
     color: #0B0B0B;
     overflow-x: hidden;
   }
@@ -44,8 +44,71 @@
   }
 }
 
+/* Luxury borderless elevation system */
+.shadow-rupal-xs {
+  box-shadow: 0 1px 3px rgba(11, 11, 11, 0.05), 0 1px 2px rgba(11, 11, 11, 0.03);
+}
+
+.shadow-rupal-sm {
+  box-shadow: 0 6px 20px -4px rgba(11, 11, 11, 0.06), 0 2px 6px -1px rgba(11, 11, 11, 0.04);
+}
+
+.shadow-rupal-md {
+  box-shadow: 0 14px 34px -8px rgba(11, 11, 11, 0.09), 0 4px 12px -2px rgba(11, 11, 11, 0.04);
+}
+
+.shadow-rupal-lg {
+  box-shadow: 0 24px 56px -12px rgba(11, 11, 11, 0.14), 0 8px 20px -4px rgba(11, 11, 11, 0.06);
+}
+
+.shadow-rupal-dark {
+  box-shadow: 0 22px 48px -12px rgba(11, 11, 11, 0.42), 0 6px 18px -4px rgba(11, 11, 11, 0.25);
+}
+
+.shadow-rupal-crimson {
+  box-shadow: 0 10px 26px -6px rgba(179, 0, 27, 0.36), 0 3px 10px -2px rgba(179, 0, 27, 0.2);
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes rupalFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rupalProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-rupal-fade-up {
+  animation: rupalFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-rupal-progress {
+  transform-origin: left center;
+  animation: rupalProgress 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
