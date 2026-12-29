@@ -263,30 +263,57 @@ export default function App() {
     }
   }, [webLikedIds, reactions]);
 
-  // Silent automatic background sync for ecosystem founder, builder, investor & wealth-joint updates
+  // Silent automatic 5-second background sync across open platforms (HN, Dev.to, Lobste.rs, GitHub)
   useEffect(() => {
     let active = true;
+    let inFlight = false;
+
+    const applyIfChanged = (incoming: FeedPost[]) => {
+      if (!active || incoming.length === 0) return;
+      setWebPosts((prev) => {
+        if (prev.length === incoming.length && prev[0]?.postId === incoming[0]?.postId) {
+          const prevIds = prev.map((p) => p.postId).join(',');
+          const nextIds = incoming.map((p) => p.postId).join(',');
+          if (prevIds === nextIds) return prev;
+        }
+        return incoming;
+      });
+    };
+
     const silentSync = async () => {
+      if (!active || inFlight || document.visibilityState === 'hidden') return;
+      inFlight = true;
       try {
         const res = await fetchAgentPosts();
         if (!active) return;
-        setWebPosts(res.posts);
-        const staleMs = 20 * 60 * 1000;
-        const isStale = !res.status.lastRunAtMs || Date.now() - res.status.lastRunAtMs > staleMs;
+        applyIfChanged(res.posts);
+        const staleMs = 5 * 1000;
+        const isStale = !res.status.lastRunAtMs || Date.now() - res.status.lastRunAtMs >= staleMs;
         if ((res.posts.length === 0 || isStale) && !res.status.running) {
           const synced = await triggerAgentSync();
           if (!active) return;
-          if (synced.posts.length > 0) setWebPosts(synced.posts);
+          applyIfChanged(synced.posts);
         }
       } catch {
         // Keep community feed uninterrupted if background sync is temporarily unreachable
+      } finally {
+        inFlight = false;
       }
     };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        silentSync();
+      }
+    };
+
     silentSync();
-    const timer = window.setInterval(silentSync, 3 * 60 * 1000);
+    const timer = window.setInterval(silentSync, 5 * 1000);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       active = false;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
 

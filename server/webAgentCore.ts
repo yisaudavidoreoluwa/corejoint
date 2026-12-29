@@ -13,12 +13,21 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const AGENT_INTERVAL_MS = 20 * 60 * 1000; // 20 minutes silent auto-sync
-const MAX_CACHED_POSTS = 36;
+export const AGENT_INTERVAL_MS = 5 * 1000; // 5-second live sync cycle
+const MAX_CACHED_POSTS = 48;
 const AGENT_CACHE_DIR = process.env.VERCEL
   ? path.resolve('/tmp', 'core-joint-data')
   : path.resolve(__dirname, '..', 'data');
 const AGENT_CACHE_FILE = path.join(AGENT_CACHE_DIR, 'web_feed_cache.json');
+
+// Per-platform cooldowns keep 5s Core Joint syncs snappy without hitting upstream rate limits
+const SOURCE_COOLDOWNS_MS: Record<string, number> = {
+  hn: 15 * 1000,
+  devto: 20 * 1000,
+  lobsters: 25 * 1000,
+  github: 60 * 1000,
+  gemini: 3 * 60 * 1000,
+};
 
 type UserRole = 'investor' | 'founder' | 'beginner';
 type PostCategory = 'pitch' | 'build_log' | 'question' | 'thesis';
@@ -113,7 +122,7 @@ function loadAgentCache(): AgentCacheState {
         lastRunAtMs: null,
         lastAddedCount: 0,
         lastSummary:
-          'Agent ready to scan public startup pitches, founders, investors, and tech learning updates.',
+          'Agent ready to scan open startup pitches, founders, investors, and builder updates.',
         lastError: null,
       };
     }
@@ -154,13 +163,39 @@ function saveAgentCache(state: AgentCacheState) {
 
 export const agentCache = loadAgentCache();
 let agentRunning = false;
+const sourceLastRunMs: Record<string, number> = {};
+const sourceBackoffUntilMs: Record<string, number> = {};
+
+function shouldPollSource(sourceKey: string, now: number, forceAll: boolean): boolean {
+  if (forceAll) return true;
+  if (now < (sourceBackoffUntilMs[sourceKey] ?? 0)) return false;
+  const last = sourceLastRunMs[sourceKey] ?? 0;
+  const cooldown = SOURCE_COOLDOWNS_MS[sourceKey] ?? 30 * 1000;
+  return now - last >= cooldown;
+}
+
+function recordSourceResult(sourceKey: string, now: number, err?: unknown) {
+  sourceLastRunMs[sourceKey] = now;
+  if (!err) {
+    delete sourceBackoffUntilMs[sourceKey];
+    return;
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes('429') || msg.includes('403')) {
+    sourceBackoffUntilMs[sourceKey] = now + 2 * 60 * 1000;
+  }
+}
 
 export function buildAgentStatusPayload() {
   return {
     running: agentRunning,
     lastRunAtMs: agentCache.lastRunAtMs,
     nextRunAtMs: agentCache.lastRunAtMs ? agentCache.lastRunAtMs + AGENT_INTERVAL_MS : null,
-    intervalMinutes: Math.round(AGENT_INTERVAL_MS / 60000),
+    intervalMinutes: Number((AGENT_INTERVAL_MS / 60000).toFixed(2)),
+    intervalSeconds: Math.round(AGENT_INTERVAL_MS / 1000),
+    platforms: hasGeminiApiKey()
+      ? ['Hacker News', 'Dev.to', 'Lobste.rs', 'GitHub', 'Web Search']
+      : ['Hacker News', 'Dev.to', 'Lobste.rs', 'GitHub'],
     totalDiscovered: agentCache.posts.length,
     lastAddedCount: agentCache.lastAddedCount,
     lastSummary: agentCache.lastSummary,
@@ -312,13 +347,16 @@ function stripHtml(raw: string): string {
     .trim();
 }
 
-async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 8000): Promise<T> {
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 5500): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'CoreJoint-DiscoveryAgent/1.0' },
+      headers: {
+        'User-Agent': 'CoreJoint-DiscoveryAgent/1.0 (+https://corejoint.app)',
+        Accept: 'application/json',
+      },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status} from ${getDomainLabel(url)}`);
     return (await res.json()) as T;
@@ -353,6 +391,32 @@ interface DevToArticle {
     name?: string;
     username?: string;
     profile_image_90?: string;
+  };
+}
+
+interface LobstersStory {
+  title?: string;
+  url?: string;
+  comments_url?: string;
+  submitter_user?: string;
+  tags?: string[];
+  score?: number;
+  comment_count?: number;
+  created_at?: string;
+  description_plain?: string;
+}
+
+interface GitHubRepo {
+  full_name?: string;
+  html_url?: string;
+  description?: string | null;
+  stargazers_count?: number;
+  open_issues_count?: number;
+  topics?: string[];
+  pushed_at?: string;
+  owner?: {
+    login?: string;
+    avatar_url?: string;
   };
 }
 
@@ -496,27 +560,30 @@ async function fetchDevToPosts(topicFocus: string): Promise<CachedWebPost[]> {
     .replace(/[^a-z0-9]/g, '')
     .slice(0, 24);
   const startupUrl = slugTag
-    ? `https://dev.to/api/articles?tag=${encodeURIComponent(slugTag)}&per_page=4`
+    ? `https://dev.to/api/articles?tag=${encodeURIComponent(slugTag)}&per_page=3`
     : 'https://dev.to/api/articles?tag=startup&per_page=3';
+  const entrepreneurUrl = 'https://dev.to/api/articles?tag=entrepreneur&per_page=2';
   const beginnerUrl = 'https://dev.to/api/articles?tag=beginners&top=7&per_page=2';
 
-  const [startupRes, beginnerRes] = await Promise.allSettled([
+  const [startupRes, entRes, beginnerRes] = await Promise.allSettled([
     fetchJsonWithTimeout<DevToArticle[]>(startupUrl),
+    fetchJsonWithTimeout<DevToArticle[]>(entrepreneurUrl),
     fetchJsonWithTimeout<DevToArticle[]>(beginnerUrl),
   ]);
 
   const out: CachedWebPost[] = [];
-  const entries: Array<{ article: DevToArticle; isBeginner: boolean }> = [];
+  const entries: Array<{ article: DevToArticle; kind: 'startup' | 'entrepreneur' | 'beginner' }> = [];
   if (startupRes.status === 'fulfilled' && Array.isArray(startupRes.value)) {
-    for (const article of startupRes.value)
-      entries.push({ article, isBeginner: false });
+    for (const article of startupRes.value) entries.push({ article, kind: 'startup' });
+  }
+  if (entRes.status === 'fulfilled' && Array.isArray(entRes.value)) {
+    for (const article of entRes.value) entries.push({ article, kind: 'entrepreneur' });
   }
   if (beginnerRes.status === 'fulfilled' && Array.isArray(beginnerRes.value)) {
-    for (const article of beginnerRes.value)
-      entries.push({ article, isBeginner: true });
+    for (const article of beginnerRes.value) entries.push({ article, kind: 'beginner' });
   }
 
-  for (const { article, isBeginner } of entries) {
+  for (const { article, kind } of entries) {
     const title = cleanText(article.title || '', 140);
     const sourceUrl = isSafeHttpsUrl(article.url) ? article.url : '';
     if (!title || !sourceUrl) continue;
@@ -538,7 +605,7 @@ async function fetchDevToPosts(topicFocus: string): Promise<CachedWebPost[]> {
           .map((t) => cleanText(t, 20))
           .filter(Boolean)
           .slice(0, 3)
-      : isBeginner
+      : kind === 'beginner'
         ? ['Beginners', 'Learning']
         : ['Startups', 'Build Log'];
 
@@ -547,14 +614,18 @@ async function fetchDevToPosts(topicFocus: string): Promise<CachedWebPost[]> {
       visibility: 'public',
       authorId: makeWebAuthorId(posterName),
       authorName: posterName,
-      authorRole: isBeginner ? 'beginner' : 'founder',
-      authorHeadline: isBeginner
-        ? 'Tech beginner guide · Dev.to'
-        : 'Founder & builder post · Dev.to',
+      authorRole: kind === 'beginner' ? 'beginner' : 'founder',
+      authorHeadline:
+        kind === 'beginner'
+          ? 'Tech beginner guide · Dev.to'
+          : kind === 'entrepreneur'
+            ? 'Entrepreneurship · Dev.to'
+            : 'Founder & builder post · Dev.to',
       authorAvatarUrl: isSafeHttpsUrl(article.user?.profile_image_90)
         ? article.user!.profile_image_90!
         : '',
-      category: isBeginner ? 'question' : 'build_log',
+      category:
+        kind === 'beginner' ? 'question' : kind === 'entrepreneur' ? 'thesis' : 'build_log',
       title,
       body,
       codeSnippet: '',
@@ -574,6 +645,140 @@ async function fetchDevToPosts(topicFocus: string): Promise<CachedWebPost[]> {
       sourceUrl,
       sourceName: 'Dev.to',
       originalPoster: username ? `@${username}` : posterName,
+      discoveredAtMs: now,
+    });
+  }
+
+  return out;
+}
+
+async function fetchLobstersPosts(): Promise<CachedWebPost[]> {
+  const now = Date.now();
+  const stories = await fetchJsonWithTimeout<LobstersStory[]>(
+    'https://lobste.rs/newest.json',
+  );
+  if (!Array.isArray(stories)) return [];
+
+  const out: CachedWebPost[] = [];
+  for (const story of stories.slice(0, 4)) {
+    const title = cleanText(story.title || '', 140);
+    const sourceUrl = isSafeHttpsUrl(story.comments_url)
+      ? story.comments_url
+      : isSafeHttpsUrl(story.url)
+        ? story.url
+        : '';
+    if (!title || !sourceUrl) continue;
+    const poster = cleanText(story.submitter_user || 'builder', 60);
+    const tags = Array.isArray(story.tags)
+      ? story.tags
+          .map((t) => cleanText(t, 20))
+          .filter(Boolean)
+          .slice(0, 3)
+      : ['Engineering', 'Builders'];
+    const createdAtMs = story.created_at ? Date.parse(story.created_at) || now : now;
+    const body = trimExcerpt(
+      stripHtml(story.description_plain || '') ||
+        `Fresh engineering and product thread shared on Lobste.rs by @${poster}. Join the open discussion for architecture and build feedback.`,
+      420,
+    );
+
+    out.push({
+      postId: makeStableWebPostId(sourceUrl, title),
+      visibility: 'public',
+      authorId: makeWebAuthorId(poster),
+      authorName: poster,
+      authorRole: 'founder',
+      authorHeadline: 'Developer thread · Lobste.rs',
+      authorAvatarUrl: '',
+      category: tags.includes('ask') ? 'question' : 'build_log',
+      title,
+      body,
+      codeSnippet: '',
+      tags,
+      stage: '',
+      fundingTarget: '',
+      traction: '',
+      imageUrl: '',
+      likesCount: Math.max(0, Number(story.score) || 0),
+      commentsCount: Math.max(0, Number(story.comment_count) || 0),
+      createdAtMs,
+      updatedAtMs: createdAtMs,
+      source: 'web',
+      sourceUrl,
+      sourceName: 'Lobste.rs',
+      originalPoster: `@${poster}`,
+      discoveredAtMs: now,
+    });
+  }
+
+  return out;
+}
+
+async function fetchGitHubProjects(topicFocus: string): Promise<CachedWebPost[]> {
+  const now = Date.now();
+  const ninetyDaysAgo = new Date(now - 90 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const slugTopic = topicFocus
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '')
+    .slice(0, 24);
+  const query = slugTopic
+    ? `stars:>50 topic:${slugTopic} pushed:>${ninetyDaysAgo}`
+    : `stars:>100 topic:saas pushed:>${ninetyDaysAgo}`;
+  const data = await fetchJsonWithTimeout<{ items?: GitHubRepo[] }>(
+    `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&sort=updated&per_page=3`,
+  );
+  const out: CachedWebPost[] = [];
+
+  for (const repo of data.items ?? []) {
+    const title = cleanText(repo.full_name || '', 140);
+    const sourceUrl = isSafeHttpsUrl(repo.html_url) ? repo.html_url : '';
+    if (!title || !sourceUrl) continue;
+    const owner = cleanText(repo.owner?.login || 'github_dev', 60);
+    const body = trimExcerpt(
+      stripHtml(repo.description || '') ||
+        `Open-source SaaS project actively updated by @${owner} on GitHub. Star, review the code, or collaborate with the maintainers.`,
+      420,
+    );
+    const tags = Array.isArray(repo.topics)
+      ? repo.topics
+          .map((t) => cleanText(t, 20))
+          .filter(Boolean)
+          .slice(0, 3)
+      : ['Open Source', 'GitHub'];
+    const createdAtMs = repo.pushed_at ? Date.parse(repo.pushed_at) || now : now;
+
+    out.push({
+      postId: makeStableWebPostId(sourceUrl, title),
+      visibility: 'public',
+      authorId: makeWebAuthorId(owner),
+      authorName: owner,
+      authorRole: 'founder',
+      authorHeadline: 'Open-source builder · GitHub',
+      authorAvatarUrl: isSafeHttpsUrl(repo.owner?.avatar_url)
+        ? repo.owner!.avatar_url!
+        : '',
+      category: 'build_log',
+      title,
+      body,
+      codeSnippet: '',
+      tags,
+      stage: '',
+      fundingTarget: '',
+      traction: repo.stargazers_count
+        ? `${repo.stargazers_count} stars · ${repo.open_issues_count || 0} open issues`
+        : '',
+      imageUrl: '',
+      likesCount: Math.max(0, Number(repo.stargazers_count) || 0),
+      commentsCount: Math.max(0, Number(repo.open_issues_count) || 0),
+      createdAtMs,
+      updatedAtMs: createdAtMs,
+      source: 'web',
+      sourceUrl,
+      sourceName: 'GitHub',
+      originalPoster: `@${owner}`,
       discoveredAtMs: now,
     });
   }
@@ -687,38 +892,88 @@ export async function runWebDiscoveryAgent(topicFocus = ''): Promise<{
   agentCache.lastError = null;
   const startedAt = Date.now();
   const cleanFocus = cleanText(topicFocus, 100);
+  const forceAll = agentCache.posts.length === 0 || Boolean(cleanFocus);
 
   try {
-    const geminiWithTimeout = Promise.race([
-      fetchGeminiGroundedPosts(cleanFocus),
-      new Promise<CachedWebPost[]>((_resolve, reject) =>
-        setTimeout(
-          () => reject(new Error('Gemini search enrichment timed out.')),
-          6000,
-        ),
-      ),
-    ]);
+    const tasks: Array<{
+      key: string;
+      label: string;
+      promise: Promise<CachedWebPost[]>;
+    }> = [];
 
-    const [hnResult, devToResult, geminiResult] = await Promise.allSettled([
-      fetchHackerNewsPosts(cleanFocus),
-      fetchDevToPosts(cleanFocus),
-      geminiWithTimeout,
-    ]);
+    if (shouldPollSource('hn', startedAt, forceAll)) {
+      tasks.push({
+        key: 'hn',
+        label: 'Hacker News',
+        promise: fetchHackerNewsPosts(cleanFocus),
+      });
+    }
+    if (shouldPollSource('devto', startedAt, forceAll)) {
+      tasks.push({
+        key: 'devto',
+        label: 'Dev.to',
+        promise: fetchDevToPosts(cleanFocus),
+      });
+    }
+    if (shouldPollSource('lobsters', startedAt, forceAll)) {
+      tasks.push({
+        key: 'lobsters',
+        label: 'Lobste.rs',
+        promise: fetchLobstersPosts(),
+      });
+    }
+    if (shouldPollSource('github', startedAt, forceAll)) {
+      tasks.push({
+        key: 'github',
+        label: 'GitHub',
+        promise: fetchGitHubProjects(cleanFocus),
+      });
+    }
+    if (hasGeminiApiKey() && shouldPollSource('gemini', startedAt, forceAll)) {
+      tasks.push({
+        key: 'gemini',
+        label: 'Web Search',
+        promise: Promise.race([
+          fetchGeminiGroundedPosts(cleanFocus),
+          new Promise<CachedWebPost[]>((_resolve, reject) =>
+            setTimeout(
+              () => reject(new Error('Gemini search enrichment timed out.')),
+              5500,
+            ),
+          ),
+        ]),
+      });
+    }
 
+    if (tasks.length === 0) {
+      agentCache.lastRunAtMs = startedAt;
+      return {
+        addedCount: 0,
+        posts: agentCache.posts,
+        status: buildAgentStatusPayload(),
+      };
+    }
+
+    const settled = await Promise.allSettled(tasks.map((t) => t.promise));
     const candidates: CachedWebPost[] = [];
     const activeSources: string[] = [];
+    let firstError = '';
 
-    if (hnResult.status === 'fulfilled' && hnResult.value.length > 0) {
-      candidates.push(...hnResult.value);
-      activeSources.push('Hacker News');
-    }
-    if (devToResult.status === 'fulfilled' && devToResult.value.length > 0) {
-      candidates.push(...devToResult.value);
-      activeSources.push('Dev.to');
-    }
-    if (geminiResult.status === 'fulfilled' && geminiResult.value.length > 0) {
-      candidates.push(...geminiResult.value);
-      activeSources.push('Web Search');
+    for (let i = 0; i < tasks.length; i++) {
+      const task = tasks[i];
+      const res = settled[i];
+      if (res.status === 'fulfilled') {
+        recordSourceResult(task.key, startedAt);
+        if (res.value.length > 0) {
+          candidates.push(...res.value);
+          activeSources.push(task.label);
+        }
+      } else {
+        recordSourceResult(task.key, startedAt, res.reason);
+        if (!firstError) {
+          firstError = getErrorPayload(res.reason).message;
+        }
+      }
     }
 
     const existingKeys = new Set(
@@ -737,12 +992,8 @@ export async function runWebDiscoveryAgent(topicFocus = ''): Promise<{
       existingIds.add(item.postId);
     }
 
-    if (candidates.length === 0) {
-      const geminiErr =
-        geminiResult.status === 'rejected'
-          ? getErrorPayload(geminiResult.reason).message
-          : 'No reachable web feeds right now.';
-      agentCache.lastError = geminiErr;
+    if (candidates.length === 0 && agentCache.posts.length === 0) {
+      agentCache.lastError = firstError || 'No reachable open platforms right now.';
       agentCache.lastRunAtMs = startedAt;
       saveAgentCache(agentCache);
       return {
@@ -752,21 +1003,25 @@ export async function runWebDiscoveryAgent(topicFocus = ''): Promise<{
       };
     }
 
-    const merged = [...discovered, ...agentCache.posts]
-      .sort((a, b) => b.createdAtMs - a.createdAtMs)
-      .slice(0, MAX_CACHED_POSTS);
-
-    agentCache.posts = merged;
+    if (discovered.length > 0) {
+      agentCache.posts = [...discovered, ...agentCache.posts]
+        .sort((a, b) => b.createdAtMs - a.createdAtMs)
+        .slice(0, MAX_CACHED_POSTS);
+    }
     agentCache.lastRunAtMs = startedAt;
     agentCache.lastAddedCount = discovered.length;
     agentCache.lastError = null;
-    const sourcesLabel = activeSources.join(' & ');
-    agentCache.lastSummary =
-      discovered.length > 0
-        ? `Synced ${discovered.length} new live ${discovered.length === 1 ? 'post' : 'posts'} from ${sourcesLabel}${cleanFocus ? ` for "${cleanFocus}"` : ''}.`
-        : `Checked ${sourcesLabel}${cleanFocus ? ` for "${cleanFocus}"` : ''}; all ${merged.length} web posts are up to date.`;
+    if (activeSources.length > 0) {
+      const sourcesLabel = activeSources.join(', ');
+      agentCache.lastSummary =
+        discovered.length > 0
+          ? `Synced ${discovered.length} new live ${discovered.length === 1 ? 'post' : 'posts'} from ${sourcesLabel}.`
+          : `Synced ${sourcesLabel}; all ${agentCache.posts.length} posts are up to date.`;
+    }
 
-    saveAgentCache(agentCache);
+    if (discovered.length > 0 || forceAll) {
+      saveAgentCache(agentCache);
+    }
 
     return {
       addedCount: discovered.length,
