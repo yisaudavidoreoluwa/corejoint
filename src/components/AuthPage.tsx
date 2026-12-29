@@ -75,6 +75,18 @@ function formatAuthError(err: unknown): string {
   if (lower.includes('invalid-email')) {
     return 'Enter a valid email address.';
   }
+  if (lower.includes('unauthorized-domain')) {
+    return `This domain (${typeof window !== 'undefined' ? window.location.hostname : 'this site'}) is not authorized in Firebase Auth. Add it under Firebase Console > Authentication > Settings > Authorized domains.`;
+  }
+  if (lower.includes('popup-blocked')) {
+    return 'Sign-in popup was blocked by your browser. Allow popups for this site or use Email sign-in below.';
+  }
+  if (lower.includes('network-request-failed')) {
+    return 'Network error while connecting to Firebase Auth. Check your connection and try again.';
+  }
+  if (lower.includes('api-key-not-valid') || lower.includes('invalid-api-key')) {
+    return 'Firebase API key is invalid or restricted for this domain. Check your VITE_FIREBASE_API_KEY and Google Cloud key referrer restrictions.';
+  }
   if (lower.includes('operation-not-allowed')) {
     return 'Email sign-in is not enabled on this project yet. Use Google sign-in above.';
   }
