@@ -110,7 +110,7 @@ const NAV_ITEMS: { id: AppView; label: string; shortLabel?: string; icon: typeof
   { id: 'feed', label: 'Feed', icon: Home },
   { id: 'pitches', label: 'Pitches', icon: Rocket },
   { id: 'people', label: 'People', icon: Users },
-  { id: 'ai-lab', label: 'AI Lab', shortLabel: 'Lab', icon: Sparkles },
+  { id: 'ai-lab', label: 'AI Lab', shortLabel: 'AI Lab', icon: Sparkles },
   { id: 'analytics', label: 'Analytics', shortLabel: 'Stats', icon: BarChart3 },
   { id: 'connections', label: 'Network', icon: UserCheck },
 ];
