@@ -11,6 +11,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import { PWAInstallButton } from './PWAInstallButton';
 import { GENERATED_ASSETS } from '../data/seedData';
 import type { UserRole } from '../types/platform';
 
@@ -161,6 +162,7 @@ export function AuthPage({
       <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-2 py-1 sm:py-0">
         <BrandMark showSubline />
         <div className="flex items-center gap-2">
+          <PWAInstallButton variant="pill" label="Install" />
           {onOpenOnboarding && (
             <button
               type="button"

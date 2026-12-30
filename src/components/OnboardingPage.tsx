@@ -11,6 +11,7 @@ import {
   Users,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import { PWAInstallButton } from './PWAInstallButton';
 import { GENERATED_ASSETS } from '../data/seedData';
 import type { OnboardingPreferences, UserRole } from '../types/platform';
 
@@ -126,13 +127,16 @@ export function OnboardingPage({
       {/* Header */}
       <header className="w-full max-w-6xl mx-auto flex items-center justify-between gap-3 py-1 sm:py-0">
         <BrandMark showSubline />
-        <button
-          type="button"
-          onClick={onSkip}
-          className="px-4 py-2 rounded-full bg-white text-xs font-semibold text-zinc-600 shadow-rupal-xs hover:text-[#0B0B0B] hover:shadow-rupal-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
-        >
-          Skip to space
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton variant="pill" label="Install" />
+          <button
+            type="button"
+            onClick={onSkip}
+            className="px-4 py-2 rounded-full bg-white text-xs font-semibold text-zinc-600 shadow-rupal-xs hover:text-[#0B0B0B] hover:shadow-rupal-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Skip to space
+          </button>
+        </div>
       </header>
 
       {/* Main Borderless Elevated Onboarding Card */}

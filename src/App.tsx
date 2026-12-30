@@ -73,6 +73,8 @@ import { AnalyticsView } from './components/AnalyticsView';
 import { ProfileView } from './components/ProfileView';
 import { QuickComposerCard } from './components/QuickComposerCard';
 import { CommunityPulseCard } from './components/CommunityPulseCard';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { fetchAgentPosts, triggerAgentSync } from './services/aiClient';
 import type {
   AiLabMode,
@@ -1103,6 +1105,8 @@ export default function App() {
             </div>
           </button>
 
+          <PWAInstallButton variant="sidebar" />
+
           {firebaseUser ? (
             <button
               type="button"
@@ -1182,6 +1186,10 @@ export default function App() {
                 size="sm"
               />
             </button>
+
+            <div className="lg:hidden">
+              <PWAInstallButton variant="header" />
+            </div>
 
             {!firebaseUser && (
               <button
@@ -1632,6 +1640,8 @@ export default function App() {
           {notice.text}
         </div>
       )}
+      {/* Offline Connectivity Banner */}
+      <OfflineIndicator />
     </div>
   );
 }
