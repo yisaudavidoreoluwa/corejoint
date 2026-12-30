@@ -15,6 +15,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'rupalinvestor@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -47,12 +51,37 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isSafeHttpsOrEmpty(val, maxLen) {
+      return isValidString(val, 0, maxLen) && (val == '' || val.matches('^https://.*'));
+    }
+
     function isValidStringArray(arr, maxLen) {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
     }
 
     function isValidParticipantIds(arr) {
       return arr is list && arr.size() == 2 && isValidId(arr[0]) && isValidId(arr[1]) && arr[0] != arr[1];
+    }
+
+    function isSafeDocMime(mime) {
+      return mime in [
+        'application/pdf',
+        'text/plain',
+        'text/markdown',
+        'text/csv',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'image/jpeg',
+        'image/png',
+        'image/webp'
+      ];
+    }
+
+    function isSafeDocDataUrl(url) {
+      return isValidString(url, 20, 420000) &&
+        url.matches('^data:(application/pdf|text/plain|text/markdown|text/csv|application/msword|application/vnd\\.openxmlformats-officedocument\\.(wordprocessingml\\.document|spreadsheetml\\.sheet|presentationml\\.presentation)|image/(jpeg|png|webp));base64,.*');
     }
 
     function isValidProfile(data) {
@@ -64,7 +93,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'userId', 'visibility', 'displayName', 'handle', 'role',
           'headline', 'bio', 'focus', 'seeking', 'offering',
-          'location', 'avatarUrl', 'createdAt', 'updatedAt'
+          'location', 'avatarUrl', 'coverUrl', 'hasCustomAvatar', 'hasCustomCover',
+          'isVerifiedMember', 'isSuspended', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.userId) &&
         data.visibility == 'public' &&
@@ -78,8 +108,30 @@ service cloud.firestore {
         isValidString(data.seeking, 0, 160) &&
         isValidString(data.offering, 0, 160) &&
         isValidString(data.location, 0, 80) &&
-        isValidString(data.avatarUrl, 0, 400) &&
+        isSafeHttpsOrEmpty(data.avatarUrl, 400) &&
+        (!('coverUrl' in data) || isSafeHttpsOrEmpty(data.coverUrl, 500)) &&
+        (!('hasCustomAvatar' in data) || data.hasCustomAvatar is bool) &&
+        (!('hasCustomCover' in data) || data.hasCustomCover is bool) &&
+        (!('isVerifiedMember' in data) || data.isVerifiedMember is bool) &&
+        (!('isSuspended' in data) || data.isSuspended is bool) &&
         data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProfileMedia(data) {
+      return data.keys().hasAll([
+          'mediaId', 'userId', 'kind', 'visibility', 'mimeType', 'dataUrl', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'mediaId', 'userId', 'kind', 'visibility', 'mimeType', 'dataUrl', 'updatedAt'
+        ]) &&
+        isValidId(data.mediaId) &&
+        isValidId(data.userId) &&
+        data.kind in ['avatar', 'cover'] &&
+        data.visibility == 'public' &&
+        data.mimeType in ['image/jpeg', 'image/webp', 'image/png'] &&
+        isValidString(data.dataUrl, 20, 420000) &&
+        data.dataUrl.matches('^data:image/(jpeg|webp|png);base64,.*') &&
         data.updatedAt is timestamp;
     }
 
@@ -104,6 +156,8 @@ service cloud.firestore {
           'authorHeadline', 'authorAvatarUrl', 'category', 'title', 'body',
           'codeSnippet', 'tags', 'stage', 'fundingTarget', 'traction',
           'imageUrl', 'mediaUrl', 'mediaType', 'hasMediaBlob',
+          'hasAttachment', 'attachmentName', 'attachmentMimeType', 'attachmentSizeBytes',
+          'isFeatured', 'isHidden',
           'likesCount', 'commentsCount', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.postId) &&
@@ -112,7 +166,7 @@ service cloud.firestore {
         isValidString(data.authorName, 1, 80) &&
         isValidRole(data.authorRole) &&
         isValidString(data.authorHeadline, 0, 140) &&
-        isValidString(data.authorAvatarUrl, 0, 400) &&
+        isSafeHttpsOrEmpty(data.authorAvatarUrl, 400) &&
         isValidCategory(data.category) &&
         isValidString(data.title, 3, 140) &&
         isValidString(data.body, 10, 3000) &&
@@ -121,10 +175,16 @@ service cloud.firestore {
         isValidStage(data.stage) &&
         isValidString(data.fundingTarget, 0, 40) &&
         isValidString(data.traction, 0, 120) &&
-        isValidString(data.imageUrl, 0, 500) &&
-        (!('mediaUrl' in data) || isValidString(data.mediaUrl, 0, 500)) &&
+        isSafeHttpsOrEmpty(data.imageUrl, 500) &&
+        (!('mediaUrl' in data) || isSafeHttpsOrEmpty(data.mediaUrl, 500)) &&
         (!('mediaType' in data) || data.mediaType in ['', 'image', 'video']) &&
         (!('hasMediaBlob' in data) || data.hasMediaBlob is bool) &&
+        (!('hasAttachment' in data) || data.hasAttachment is bool) &&
+        (!('attachmentName' in data) || isValidString(data.attachmentName, 0, 160)) &&
+        (!('attachmentMimeType' in data) || (data.attachmentMimeType == '' || isSafeDocMime(data.attachmentMimeType))) &&
+        (!('attachmentSizeBytes' in data) || (data.attachmentSizeBytes is int && data.attachmentSizeBytes >= 0 && data.attachmentSizeBytes <= 5242880)) &&
+        (!('isFeatured' in data) || data.isFeatured is bool) &&
+        (!('isHidden' in data) || data.isHidden is bool) &&
         data.likesCount is int && data.likesCount >= 0 &&
         data.commentsCount is int && data.commentsCount >= 0 &&
         data.createdAt is timestamp &&
@@ -145,6 +205,24 @@ service cloud.firestore {
         data.mimeType in ['image/jpeg', 'image/webp', 'image/png'] &&
         isValidString(data.dataUrl, 20, 420000) &&
         data.dataUrl.matches('^data:image/(jpeg|webp|png);base64,.*') &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPostAttachment(data) {
+      return data.keys().hasAll([
+          'attachmentId', 'postId', 'authorId', 'visibility', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'attachmentId', 'postId', 'authorId', 'visibility', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt'
+        ]) &&
+        isValidId(data.attachmentId) &&
+        isValidId(data.postId) &&
+        isValidId(data.authorId) &&
+        data.visibility == 'public' &&
+        isValidString(data.fileName, 1, 160) &&
+        isSafeDocMime(data.mimeType) &&
+        data.sizeBytes is int && data.sizeBytes > 0 && data.sizeBytes <= 320000 &&
+        isSafeDocDataUrl(data.dataUrl) &&
         data.createdAt is timestamp;
     }
 
@@ -219,10 +297,10 @@ service cloud.firestore {
         data.participantIds[1] == data.participantBId &&
         isValidString(data.participantAName, 1, 80) &&
         isValidRole(data.participantARole) &&
-        isValidString(data.participantAAvatarUrl, 0, 400) &&
+        isSafeHttpsOrEmpty(data.participantAAvatarUrl, 400) &&
         isValidString(data.participantBName, 1, 80) &&
         isValidRole(data.participantBRole) &&
-        isValidString(data.participantBAvatarUrl, 0, 400) &&
+        isSafeHttpsOrEmpty(data.participantBAvatarUrl, 400) &&
         isValidString(data.lastMessageText, 0, 500) &&
         isValidString(data.lastMessageSenderId, 0, 128) &&
         data.lastMessageAt is timestamp &&
@@ -239,7 +317,9 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'messageId', 'conversationId', 'senderId', 'senderName',
-          'senderRole', 'body', 'mediaUrl', 'mediaType', 'createdAt'
+          'senderRole', 'body', 'mediaUrl', 'mediaType',
+          'attachmentId', 'attachmentName', 'attachmentMimeType', 'attachmentSizeBytes',
+          'createdAt'
         ]) &&
         isValidId(data.messageId) &&
         isValidConnectionId(data.conversationId) &&
@@ -247,9 +327,30 @@ service cloud.firestore {
         isValidString(data.senderName, 1, 80) &&
         isValidRole(data.senderRole) &&
         isValidString(data.body, 0, 1500) &&
-        isValidString(data.mediaUrl, 0, 500) &&
-        data.mediaType in ['', 'image'] &&
-        (data.body.size() > 0 || data.mediaUrl.size() > 0) &&
+        isSafeHttpsOrEmpty(data.mediaUrl, 500) &&
+        data.mediaType in ['', 'image', 'file'] &&
+        (!('attachmentId' in data) || (data.attachmentId == '' || isValidId(data.attachmentId))) &&
+        (!('attachmentName' in data) || isValidString(data.attachmentName, 0, 160)) &&
+        (!('attachmentMimeType' in data) || (data.attachmentMimeType == '' || isSafeDocMime(data.attachmentMimeType))) &&
+        (!('attachmentSizeBytes' in data) || (data.attachmentSizeBytes is int && data.attachmentSizeBytes >= 0 && data.attachmentSizeBytes <= 320000)) &&
+        (data.body.size() > 0 || data.mediaUrl.size() > 0 || ('attachmentId' in data && data.attachmentId.size() > 0)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChatAttachment(data) {
+      return data.keys().hasAll([
+          'attachmentId', 'conversationId', 'senderId', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'attachmentId', 'conversationId', 'senderId', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt'
+        ]) &&
+        isValidId(data.attachmentId) &&
+        isValidConnectionId(data.conversationId) &&
+        isValidId(data.senderId) &&
+        isValidString(data.fileName, 1, 160) &&
+        isSafeDocMime(data.mimeType) &&
+        data.sizeBytes is int && data.sizeBytes > 0 && data.sizeBytes <= 320000 &&
+        isSafeDocDataUrl(data.dataUrl) &&
         data.createdAt is timestamp;
     }
 
@@ -269,29 +370,132 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidPlatformSettings(data) {
+      return data.keys().hasOnly([
+          'autoSunsetThreshold', 'curatedProfilesEnabled', 'curatedThreadsEnabled',
+          'sponsoredSlotsEnabled', 'maintenanceBanner', 'updatedAt', 'updatedByEmail'
+        ]) &&
+        data.autoSunsetThreshold is int &&
+        data.autoSunsetThreshold >= 100 &&
+        data.autoSunsetThreshold <= 1000000 &&
+        data.curatedProfilesEnabled is bool &&
+        data.curatedThreadsEnabled is bool &&
+        data.sponsoredSlotsEnabled is bool &&
+        isValidString(data.maintenanceBanner, 0, 240) &&
+        data.updatedAt is timestamp &&
+        isValidString(data.updatedByEmail, 0, 200);
+    }
+
+    function isValidSponsorSlot(data) {
+      return data.keys().hasAll([
+          'slotId', 'sponsorName', 'headline', 'description', 'ctaLabel',
+          'ctaUrl', 'tier', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'slotId', 'sponsorName', 'headline', 'description', 'ctaLabel',
+          'ctaUrl', 'tier', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.slotId) &&
+        isValidString(data.sponsorName, 2, 80) &&
+        isValidString(data.headline, 3, 120) &&
+        isValidString(data.description, 10, 320) &&
+        isValidString(data.ctaLabel, 2, 40) &&
+        data.ctaUrl is string && data.ctaUrl.size() <= 400 && data.ctaUrl.matches('^https://.*') &&
+        data.tier in ['partner', 'featured', 'pro_spotlight'] &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPartnerInquiry(data) {
+      return data.keys().hasAll([
+          'inquiryId', 'userId', 'contactName', 'contactEmail', 'companyName',
+          'plan', 'message', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'inquiryId', 'userId', 'contactName', 'contactEmail', 'companyName',
+          'plan', 'message', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.inquiryId) &&
+        isValidId(data.userId) &&
+        isValidString(data.contactName, 2, 80) &&
+        isValidString(data.contactEmail, 4, 200) &&
+        isValidString(data.companyName, 0, 120) &&
+        data.plan in ['founder_studio', 'investor_syndicate', 'ecosystem_sponsor'] &&
+        isValidString(data.message, 5, 1000) &&
+        data.status in ['new', 'contacted', 'active', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['logId', 'adminEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['logId', 'adminEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
+        isValidId(data.logId) &&
+        isValidString(data.adminEmail, 3, 200) &&
+        isValidString(data.action, 2, 80) &&
+        isValidString(data.targetType, 2, 40) &&
+        isValidString(data.targetId, 0, 160) &&
+        isValidString(data.summary, 2, 320) &&
+        data.createdAt is timestamp;
+    }
+
     // Public community profiles (no PII)
     match /profiles/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (userId == request.auth.uid || (resource != null && existing().visibility == 'public'));
-      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow get: if isSignedIn() && isValidId(userId) && (userId == request.auth.uid || isAdmin() || (resource != null && existing().visibility == 'public'));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.visibility == 'public');
       allow create: if isVerified() &&
         isValidId(userId) &&
         isValidProfile(incoming()) &&
         incoming().userId == request.auth.uid &&
         userId == request.auth.uid &&
+        (!('isVerifiedMember' in incoming()) || incoming().isVerifiedMember == false) &&
+        (!('isSuspended' in incoming()) || incoming().isSuspended == false) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerified() &&
         isValidId(userId) &&
         isValidProfile(incoming()) &&
-        existing().userId == request.auth.uid &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'handle', 'role', 'headline', 'bio',
-          'focus', 'seeking', 'offering', 'location', 'avatarUrl', 'updatedAt'
-        ]);
-      allow delete: if isVerified() && isValidId(userId) && existing().userId == request.auth.uid;
+        (
+          (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'handle', 'role', 'headline', 'bio',
+              'focus', 'seeking', 'offering', 'location', 'avatarUrl',
+              'coverUrl', 'hasCustomAvatar', 'hasCustomCover', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'isVerifiedMember', 'isSuspended', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerified() && isValidId(userId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Custom uploaded profile avatar & cover media blobs
+    match /profileMedia/{mediaId} {
+      allow get: if isSignedIn() && isValidId(mediaId) && resource != null && existing().visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isVerified() &&
+        isValidId(mediaId) &&
+        isValidProfileMedia(incoming()) &&
+        incoming().mediaId == mediaId &&
+        incoming().userId == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(mediaId) &&
+        isValidProfileMedia(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().mediaId == existing().mediaId &&
+        incoming().userId == existing().userId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(mediaId) && (existing().userId == request.auth.uid || isAdmin());
     }
 
     // Isolated PII and owner-only bookmarks
@@ -317,8 +521,8 @@ service cloud.firestore {
 
     // Community posts and startup pitches
     match /posts/{postId} {
-      allow get: if isSignedIn() && isValidId(postId) && resource != null && existing().visibility == 'public';
-      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow get: if isSignedIn() && isValidId(postId) && resource != null && (isAdmin() || existing().visibility == 'public');
+      allow list: if isSignedIn() && (isAdmin() || resource.data.visibility == 'public');
       allow create: if isVerified() &&
         isValidId(postId) &&
         isValidPost(incoming()) &&
@@ -326,6 +530,8 @@ service cloud.firestore {
         incoming().authorId == request.auth.uid &&
         incoming().likesCount == 0 &&
         incoming().commentsCount == 0 &&
+        (!('isFeatured' in incoming()) || incoming().isFeatured == false) &&
+        (!('isHidden' in incoming()) || incoming().isHidden == false) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerified() &&
@@ -341,7 +547,15 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'body', 'codeSnippet', 'tags', 'stage',
               'fundingTarget', 'traction', 'imageUrl', 'mediaUrl',
-              'mediaType', 'hasMediaBlob', 'category', 'updatedAt'
+              'mediaType', 'hasMediaBlob', 'hasAttachment',
+              'attachmentName', 'attachmentMimeType', 'attachmentSizeBytes',
+              'category', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'isFeatured', 'isHidden', 'updatedAt'
             ])
           ) ||
           (
@@ -361,7 +575,7 @@ service cloud.firestore {
             incoming().commentsCount == existing().commentsCount + 1
           )
         );
-      allow delete: if isVerified() && isValidId(postId) && existing().authorId == request.auth.uid;
+      allow delete: if isVerified() && isValidId(postId) && (existing().authorId == request.auth.uid || isAdmin());
 
       match /comments/{commentId} {
         allow get: if isSignedIn() && isValidId(postId) && isValidId(commentId);
@@ -377,7 +591,7 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/posts/$(postId)) &&
           getAfter(/databases/$(database)/documents/posts/$(postId)).data.commentsCount ==
             get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount + 1;
-        allow delete: if isVerified() && isValidId(postId) && isValidId(commentId) && existing().authorId == request.auth.uid;
+        allow delete: if isVerified() && isValidId(postId) && isValidId(commentId) && (existing().authorId == request.auth.uid || isAdmin());
       }
 
       match /likes/{userId} {
@@ -414,7 +628,21 @@ service cloud.firestore {
         incoming().postId == mediaId &&
         incoming().authorId == request.auth.uid &&
         incoming().createdAt == request.time;
-      allow delete: if isVerified() && isValidId(mediaId) && existing().authorId == request.auth.uid;
+      allow delete: if isVerified() && isValidId(mediaId) && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // Immutable safe document attachments linked to public posts
+    match /postAttachments/{attachmentId} {
+      allow get: if isSignedIn() && isValidId(attachmentId) && resource != null && existing().visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isVerified() &&
+        isValidId(attachmentId) &&
+        isValidPostAttachment(incoming()) &&
+        incoming().attachmentId == attachmentId &&
+        incoming().postId == attachmentId &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow delete: if isVerified() && isValidId(attachmentId) && (existing().authorId == request.auth.uid || isAdmin());
     }
 
     // Connections (sender & recipient only, terminal state locking)
@@ -515,6 +743,28 @@ service cloud.firestore {
       }
     }
 
+    // Private direct-message file attachments strictly restricted to conversation participants
+    match /chatAttachments/{attachmentId} {
+      allow get: if isSignedIn() &&
+        isValidId(attachmentId) &&
+        resource != null &&
+        (
+          get(/databases/$(database)/documents/conversations/$(existing().conversationId)).data.participantAId == request.auth.uid ||
+          get(/databases/$(database)/documents/conversations/$(existing().conversationId)).data.participantBId == request.auth.uid
+        );
+      allow create: if isVerified() &&
+        isValidId(attachmentId) &&
+        isValidChatAttachment(incoming()) &&
+        incoming().attachmentId == attachmentId &&
+        incoming().senderId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (
+          getAfter(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.participantAId == request.auth.uid ||
+          getAfter(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.participantBId == request.auth.uid
+        );
+      allow delete: if isVerified() && isValidId(attachmentId) && (existing().senderId == request.auth.uid || isAdmin());
+    }
+
     // Private saved AI Lab outputs
     match /aiOutputs/{outputId} {
       allow get: if isSignedIn() && isValidId(outputId) && resource != null && existing().ownerId == request.auth.uid;
@@ -526,6 +776,50 @@ service cloud.firestore {
         incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time;
       allow delete: if isVerified() && isValidId(outputId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Platform settings (readable by signed-in members, writable strictly by Admin)
+    match /platformSettings/{docId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && docId == 'global' && isValidPlatformSettings(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Transparent sponsor/partner slots (managed strictly by Admin)
+    match /sponsorSlots/{slotId} {
+      allow get, list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(slotId) && isValidSponsorSlot(incoming()) && incoming().slotId == slotId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(slotId) && isValidSponsorSlot(incoming()) && incoming().slotId == existing().slotId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(slotId);
+    }
+
+    // Partner & Pro tier inquiries (submit by verified users, managed by Admin)
+    match /partnerInquiries/{inquiryId} {
+      allow get: if isAdmin() || (isSignedIn() && resource != null && existing().userId == request.auth.uid);
+      allow list: if isAdmin();
+      allow create: if isVerified() &&
+        isValidId(inquiryId) &&
+        isValidPartnerInquiry(incoming()) &&
+        incoming().inquiryId == inquiryId &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'new' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(inquiryId) &&
+        isValidPartnerInquiry(incoming()) &&
+        incoming().inquiryId == existing().inquiryId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(inquiryId);
+    }
+
+    // Immutable admin audit trail
+    match /adminAuditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAdminAuditLog(incoming()) && incoming().logId == logId && incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

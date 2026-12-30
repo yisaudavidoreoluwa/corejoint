@@ -279,7 +279,7 @@ export function AuthPage({
               </h2>
               <p className="text-sm text-zinc-600 leading-relaxed">
                 {authMode === 'signin'
-                  ? 'Sign in to join live founder discussions, vote on polls, back ventures, and sync across devices.'
+                  ? 'Sign in to join live founder discussions, back ventures, message builders, and sync across devices.'
                   : 'Create your member profile in seconds. Pick your primary role below.'}
               </p>
             </div>

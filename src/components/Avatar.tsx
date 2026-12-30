@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getInitials } from '../utils/platformLogic';
 import type { UserRole } from '../types/platform';
 
@@ -25,6 +25,10 @@ const ROLE_BG: Record<UserRole, string> = {
 
 export function Avatar({ name, src, role, size = 'md' }: AvatarProps) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (src && !failed) {
     return (

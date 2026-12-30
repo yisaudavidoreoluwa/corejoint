@@ -167,7 +167,7 @@ export function OnboardingPage({
               Build products, ventures & shared wealth <span className="text-[#FF6B7F]">together.</span>
             </h1>
             <p className="text-sm text-zinc-300 leading-relaxed max-w-sm">
-              Core Joint is a living workspace for developers, entrepreneurs, founders, investors, and tech beginners to collaborate directly — not a passive news feed.
+              Core Joint is a living workspace for developers, entrepreneurs, founders, investors, and tech beginners to collaborate directly and build real relationships.
             </p>
             <div className="pt-2 space-y-2.5 text-xs text-zinc-300">
               <p>Joint ventures · Co-founder matching · Live pitch critiques</p>
@@ -357,7 +357,7 @@ export function OnboardingPage({
                     You’re set to build with Core Joint
                   </h2>
                   <p className="text-sm text-zinc-600 leading-relaxed">
-                    Sign in or create an account to publish live updates, vote on community polls, back joint ventures, and connect in real time across devices.
+                    Sign in or create an account to publish live updates, message builders, back joint ventures, and connect in real time across devices.
                   </p>
                 </div>
 

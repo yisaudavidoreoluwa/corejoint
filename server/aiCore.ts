@@ -348,12 +348,27 @@ export type ServerlessRes = ServerResponse & {
   json?: (payload: unknown) => void;
 };
 
+function resolveSafeAllowedOrigin(): string {
+  const raw = process.env.ALLOWED_ORIGIN?.trim() || '';
+  if (!raw || raw === '*') return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
 function sendJson(res: ServerlessRes, status: number, payload: unknown): void {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
-  const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim();
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  const allowedOrigin = resolveSafeAllowedOrigin();
   if (allowedOrigin) {
     res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   }
@@ -361,51 +376,68 @@ function sendJson(res: ServerlessRes, status: number, payload: unknown): void {
   res.end(JSON.stringify(payload));
 }
 
-async function readJsonBody(req: ServerlessReq): Promise<Record<string, unknown>> {
+async function readJsonBody(
+  req: ServerlessReq,
+): Promise<{ body: Record<string, unknown>; tooLarge: boolean }> {
   if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
-    return req.body as Record<string, unknown>;
+    return { body: req.body as Record<string, unknown>, tooLarge: false };
   }
   if (typeof req.body === 'string' && req.body.trim()) {
+    if (Buffer.byteLength(req.body, 'utf8') > 512 * 1024) {
+      return { body: {}, tooLarge: true };
+    }
     try {
       const parsed = JSON.parse(req.body);
-      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+      return {
+        body: parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {},
+        tooLarge: false,
+      };
     } catch {
-      return {};
+      return { body: {}, tooLarge: false };
     }
   }
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let totalBytes = 0;
-    const maxBytes = 1024 * 1024;
+    const maxBytes = 512 * 1024;
+    let tooLarge = false;
     req.on('data', (chunk: Buffer | string) => {
       const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
       totalBytes += buf.length;
-      if (totalBytes <= maxBytes) {
-        chunks.push(buf);
+      if (totalBytes > maxBytes) {
+        tooLarge = true;
+        chunks.length = 0;
+        return;
       }
+      chunks.push(buf);
     });
     req.on('end', () => {
+      if (tooLarge) {
+        resolve({ body: {}, tooLarge: true });
+        return;
+      }
       const raw = Buffer.concat(chunks).toString('utf8').trim();
       if (!raw) {
-        resolve({});
+        resolve({ body: {}, tooLarge: false });
         return;
       }
       try {
         const parsed = JSON.parse(raw);
-        resolve(
-          parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {},
-        );
+        resolve({
+          body: parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {},
+          tooLarge: false,
+        });
       } catch {
-        resolve({});
+        resolve({ body: {}, tooLarge: false });
       }
     });
-    req.on('error', () => resolve({}));
+    req.on('error', () => resolve({ body: {}, tooLarge: false }));
   });
 }
 
 export function createServerlessHandler(
   allowedMethod: 'GET' | 'POST',
-  handler: (body: Record<string, unknown>) => Promise<ApiResult> | ApiResult,
+  handler: (body: Record<string, unknown>, req?: ServerlessReq) => Promise<ApiResult> | ApiResult,
 ) {
   return async (req: ServerlessReq, res: ServerlessRes): Promise<void> => {
     if (req.method === 'OPTIONS') {
@@ -418,8 +450,16 @@ export function createServerlessHandler(
       return;
     }
     try {
-      const body = allowedMethod === 'POST' ? await readJsonBody(req) : {};
-      const result = await handler(body);
+      let body: Record<string, unknown> = {};
+      if (allowedMethod === 'POST') {
+        const parsed = await readJsonBody(req);
+        if (parsed.tooLarge) {
+          sendJson(res, 413, { error: 'Request payload is too large.' });
+          return;
+        }
+        body = parsed.body;
+      }
+      const result = await handler(body, req);
       sendJson(res, result.status, result.body);
     } catch (err) {
       const { status, message } = getErrorPayload(err);

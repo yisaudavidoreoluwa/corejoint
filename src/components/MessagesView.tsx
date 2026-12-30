@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Download,
+  FileText,
   Image as ImageIcon,
   MessageCircle,
+  Paperclip,
   Plus,
   Search,
   Send,
@@ -10,12 +13,24 @@ import {
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import {
+  formatFileSize,
+  readDocumentAttachment,
+  SAFE_DOC_ACCEPT,
+  triggerSafeDownload,
+} from '../utils/mediaUtils';
+import { fetchChatAttachment } from '../services/firestoreService';
+import {
   formatRelativeTime,
   getUnreadCountForConversation,
   ROLE_LABELS,
   validateChatMessagePayload,
 } from '../utils/platformLogic';
-import type { ChatConversation, ChatMessage, MemberProfile } from '../types/platform';
+import type {
+  ChatConversation,
+  ChatMessage,
+  FileAttachmentPayload,
+  MemberProfile,
+} from '../types/platform';
 
 interface MessagesViewProps {
   currentUser: MemberProfile;
@@ -26,7 +41,12 @@ interface MessagesViewProps {
   isSignedIn: boolean;
   onSelectConversation: (conversationId: string | null) => void;
   onStartConversation: (member: MemberProfile) => Promise<void>;
-  onSendMessage: (conversation: ChatConversation, body: string, mediaUrl: string) => Promise<void>;
+  onSendMessage: (
+    conversation: ChatConversation,
+    body: string,
+    mediaUrl: string,
+    attachment?: FileAttachmentPayload | null,
+  ) => Promise<void>;
   onOpenProfile: (userId: string) => void;
   onOpenAuth: () => void;
 }
@@ -86,10 +106,13 @@ export function MessagesView({
   const [draft, setDraft] = useState('');
   const [showImageUrl, setShowImageUrl] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
+  const [attachment, setAttachment] = useState<FileAttachmentPayload | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
 
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.conversationId === activeConversationId) || null,
@@ -121,10 +144,43 @@ export function MessagesView({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length, activeConversationId]);
 
+  const handlePickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    try {
+      const loaded = await readDocumentAttachment(file, { isSignedIn });
+      setAttachment(loaded);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to attach file.');
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleDownloadMsgFile = async (msg: ChatMessage) => {
+    if (msg.localAttachmentUrl) {
+      triggerSafeDownload(msg.localAttachmentUrl, msg.attachmentName || 'file');
+      return;
+    }
+    if (!msg.attachmentId || downloadingId) return;
+    setDownloadingId(msg.attachmentId);
+    try {
+      const fetched = await fetchChatAttachment(msg.attachmentId);
+      if (fetched?.dataUrl) {
+        triggerSafeDownload(fetched.dataUrl, fetched.fileName || msg.attachmentName || 'file');
+      } else {
+        setError('Could not download this file right now.');
+      }
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   const handleSend = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!activeConversation || sending) return;
-    const validation = validateChatMessagePayload(draft, imageUrl);
+    const validation = validateChatMessagePayload(draft, imageUrl, Boolean(attachment));
     if (!validation.ok) {
       setError(validation.error || 'Enter a message.');
       return;
@@ -132,9 +188,10 @@ export function MessagesView({
     setError('');
     setSending(true);
     try {
-      await onSendMessage(activeConversation, draft.trim(), imageUrl.trim());
+      await onSendMessage(activeConversation, draft.trim(), imageUrl.trim(), attachment);
       setDraft('');
       setImageUrl('');
+      setAttachment(null);
       setShowImageUrl(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to send message.');
@@ -405,6 +462,27 @@ export function MessagesView({
                                 className="rounded-xl max-h-56 w-full object-cover"
                               />
                             )}
+                            {msg.attachmentName && (msg.attachmentId || msg.localAttachmentUrl) && (
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadMsgFile(msg)}
+                                disabled={downloadingId === msg.attachmentId}
+                                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer ${
+                                  isMine
+                                    ? 'bg-white/10 hover:bg-white/20 text-white'
+                                    : 'bg-[#F5F5F7] hover:bg-zinc-200 text-[#0B0B0B]'
+                                }`}
+                              >
+                                <FileText className="w-4 h-4 shrink-0 text-[#B3001B]" aria-hidden="true" />
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-xs font-semibold truncate">{msg.attachmentName}</p>
+                                  <p className="text-[10px] opacity-70">
+                                    {formatFileSize(msg.attachmentSizeBytes || 0)}
+                                  </p>
+                                </div>
+                                <Download className="w-3.5 h-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                              </button>
+                            )}
                             {msg.body && (
                               <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap break-words">
                                 {msg.body}
@@ -457,13 +535,55 @@ export function MessagesView({
                   </div>
                 )}
 
+                {attachment && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F5F5F7]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="w-4 h-4 text-[#B3001B] shrink-0" aria-hidden="true" />
+                      <span className="text-xs font-semibold text-[#0B0B0B] truncate">
+                        {attachment.fileName}
+                      </span>
+                      <span className="text-[10px] text-zinc-500 shrink-0">
+                        {formatFileSize(attachment.sizeBytes)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAttachment(null)}
+                      aria-label="Remove attached file"
+                      className="p-1 rounded-lg text-zinc-500 hover:text-[#B3001B] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+
                 {error && (
                   <p role="alert" className="text-[11px] font-medium text-[#B3001B] px-1">
                     {error}
                   </p>
                 )}
 
-                <div className="flex items-end gap-2">
+                <div className="flex items-end gap-1.5 sm:gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={SAFE_DOC_ACCEPT}
+                    onChange={handlePickFile}
+                    className="hidden"
+                    id="chat-file-upload"
+                  />
+                  <label
+                    htmlFor="chat-file-upload"
+                    aria-label="Attach document or file"
+                    title="Send PDF, DOC, PPTX, XLSX, TXT, CSV, or image"
+                    className={`p-2.5 rounded-xl transition-colors shrink-0 cursor-pointer ${
+                      attachment
+                        ? 'bg-[#FDF2F4] text-[#B3001B]'
+                        : 'bg-[#F5F5F7] text-zinc-600 hover:text-[#0B0B0B]'
+                    }`}
+                  >
+                    <Paperclip className="w-4 h-4" aria-hidden="true" />
+                  </label>
                   <button
                     type="button"
                     onClick={() => setShowImageUrl((prev) => !prev)}
@@ -487,9 +607,9 @@ export function MessagesView({
                   />
                   <button
                     type="submit"
-                    disabled={sending || (!draft.trim() && !imageUrl.trim())}
+                    disabled={sending || (!draft.trim() && !imageUrl.trim() && !attachment)}
                     aria-label="Send message"
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#B3001B] text-white text-xs font-semibold shadow-rupal-crimson hover:bg-[#900016] transition-all shrink-0 cursor-pointer disabled:opacity-45"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2.5 rounded-xl bg-[#B3001B] text-white text-xs font-semibold shadow-rupal-crimson hover:bg-[#900016] transition-all shrink-0 cursor-pointer disabled:opacity-45"
                   >
                     <Send className="w-4 h-4" aria-hidden="true" />
                     <span className="hidden sm:inline">Send</span>

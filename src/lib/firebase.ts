@@ -102,25 +102,24 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null,
 ): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth?.currentUser?.uid,
-      email: auth?.currentUser?.email,
-      emailVerified: auth?.currentUser?.emailVerified,
-      isAnonymous: auth?.currentUser?.isAnonymous,
-      tenantId: auth?.currentUser?.tenantId,
-      providerInfo:
-        auth?.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const code = (error as { code?: string })?.code || '';
+  const safePath = path ? path.split('/').slice(0, 2).join('/') : 'database';
+  console.error('Firestore operation failed:', { operationType, path: safePath, code: code || 'unknown' });
+
+  if (code === 'permission-denied' || rawMessage.toLowerCase().includes('insufficient permissions')) {
+    throw new Error('You do not have permission to perform this action.');
+  }
+  if (code === 'unauthenticated') {
+    throw new Error('Please sign in and verify your email to continue.');
+  }
+  if (code === 'resource-exhausted') {
+    throw new Error('Service is busy right now. Please try again shortly.');
+  }
+  if (code === 'unavailable') {
+    throw new Error('Unable to reach cloud sync right now. Please check your connection.');
+  }
+  throw new Error('Unable to save your changes right now. Please try again.');
 }
 
 export async function testConnection(): Promise<void> {

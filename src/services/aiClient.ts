@@ -1,6 +1,7 @@
 import type {
   AgentPostsResponse,
   DecodeResponse,
+  ExternalCommentsResponse,
   MashupResponse,
   RoastResponse,
   UserRole,
@@ -120,5 +121,18 @@ export async function triggerAgentSync(
     response,
     'Web sync failed',
     ['posts', 'status'],
+  );
+}
+
+export async function fetchExternalComments(
+  sourceUrl: string,
+  sourceName = '',
+): Promise<ExternalCommentsResponse> {
+  const qs = new URLSearchParams({ url: sourceUrl, source: sourceName });
+  const response = await fetch(getApiUrl(`/api/agent/comments?${qs.toString()}`));
+  return parseJsonOrThrow<ExternalCommentsResponse>(
+    response,
+    'Failed to sync source comments',
+    ['comments'],
   );
 }

@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ADMIN_EMAIL,
+  buildPostShareUrl,
   computeAnalyticsSummary,
   computeCommunityStats,
+  computeEcosystemPresence,
+  DEFAULT_PLATFORM_SETTINGS,
   filterMembers,
   filterPitches,
   filterPosts,
@@ -12,13 +16,19 @@ import {
   getInitials,
   getUnreadCountForConversation,
   getUnreadMessagesCount,
+  isAdminEmail,
+  isSafeHttpsUrl,
+  isVirtualUserId,
   makeConversationId,
   parseTagsInput,
   rankFeedAlgorithmically,
+  synthesizeVirtualMembersFromPosts,
   validateChatMessagePayload,
   validateCommentPayload,
+  validatePartnerInquiry,
   validatePostPayload,
   validateProfilePayload,
+  validateSponsorSlot,
 } from './platformLogic';
 import type {
   AiLabRecord,
@@ -172,13 +182,57 @@ test('filterPosts narrows by category, web source, and search text', () => {
       ...samplePosts[0],
       postId: 'web_1',
       source: 'web',
-      sourceName: 'Hacker News',
+      sourceName: 'Founder Forum',
       originalPoster: 'yc_founder',
       sourceUrl: 'https://news.ycombinator.com/item?id=1',
     },
   ];
   assert.equal(filterPosts(withWeb, 'web', '').length, 1);
-  assert.equal(filterPosts(withWeb, 'web', 'hacker news')[0]?.postId, 'web_1');
+  assert.equal(filterPosts(withWeb, 'web', 'founder forum')[0]?.postId, 'web_1');
+});
+
+test('isVirtualUserId and synthesizeVirtualMembersFromPosts deduplicate and populate profiles', () => {
+  assert.equal(isVirtualUserId('seed_1'), true);
+  assert.equal(isVirtualUserId('web_alex'), true);
+  assert.equal(isVirtualUserId('firebase_uid_123'), false);
+
+  const webPosts: FeedPost[] = [
+    {
+      ...samplePosts[0],
+      postId: 'web_p1',
+      authorId: 'web_alex',
+      authorName: 'Alex Rivera',
+      source: 'web',
+      sourceName: 'Founder Forum',
+      originalPoster: 'alex_r',
+      tags: ['AI', 'SaaS'],
+    },
+    {
+      ...samplePosts[0],
+      postId: 'web_p2',
+      authorId: 'web_alex',
+      authorName: 'Alex Rivera',
+      source: 'web',
+      sourceName: 'Founder Forum',
+      originalPoster: 'alex_r',
+      tags: ['AI'],
+    },
+    {
+      ...samplePosts[0],
+      postId: 'web_p3',
+      authorId: 'u1',
+      authorName: 'Existing Member',
+      source: 'web',
+      sourceName: 'Builder Community',
+    },
+  ];
+
+  const synthesized = synthesizeVirtualMembersFromPosts(webPosts, sampleMembers);
+  assert.equal(synthesized.length, 1);
+  assert.equal(synthesized[0]?.userId, 'web_alex');
+  assert.equal(synthesized[0]?.handle, 'alex_r');
+  assert.equal(synthesized[0]?.focus, 'AI');
+  assert.ok(synthesized[0]?.bio.includes('AI, SaaS'));
 });
 
 test('filterPitches handles stage and bookmarked watchlists', () => {
@@ -421,3 +475,77 @@ test('rankFeedAlgorithmically interleaves long same-role streaks for diversity',
   assert.ok(firstThreeRoles.includes('investor'), 'Expected diversity pass to break up 3 identical founder posts');
 });
 
+test('computeEcosystemPresence tapers sample profiles and retires them at 5k real users', () => {
+  assert.equal(computeEcosystemPresence(0, DEFAULT_PLATFORM_SETTINGS).sampleVisibilityRatio, 1);
+  assert.equal(computeEcosystemPresence(1200, DEFAULT_PLATFORM_SETTINGS).sampleVisibilityRatio, 0.7);
+  assert.equal(computeEcosystemPresence(3000, DEFAULT_PLATFORM_SETTINGS).sampleVisibilityRatio, 0.4);
+  assert.equal(computeEcosystemPresence(4500, DEFAULT_PLATFORM_SETTINGS).sampleVisibilityRatio, 0.15);
+  const sunset = computeEcosystemPresence(5000, DEFAULT_PLATFORM_SETTINGS);
+  assert.equal(sunset.sampleVisibilityRatio, 0);
+  assert.equal(sunset.sunsetComplete, true);
+  assert.equal(computeEcosystemPresence(10000, DEFAULT_PLATFORM_SETTINGS).sampleVisibilityRatio, 0);
+  assert.equal(
+    computeEcosystemPresence(10, { ...DEFAULT_PLATFORM_SETTINGS, curatedProfilesEnabled: false, curatedThreadsEnabled: false }).sampleVisibilityRatio,
+    0,
+  );
+});
+
+test('isAdminEmail and isSafeHttpsUrl strictly validate privilege and link schemes', () => {
+  assert.equal(isAdminEmail(ADMIN_EMAIL), true);
+  assert.equal(isAdminEmail('  RUPALINVESTOR@GMAIL.COM  '), true);
+  assert.equal(isAdminEmail('other@example.com'), false);
+  assert.equal(isAdminEmail(null), false);
+
+  assert.equal(isSafeHttpsUrl('https://corejoint.app/pitch'), true);
+  assert.equal(isSafeHttpsUrl('http://insecure.example.com'), false);
+  assert.equal(isSafeHttpsUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeHttpsUrl('data:text/html,<script>alert(1)</script>'), false);
+  assert.equal(isSafeHttpsUrl(''), false);
+});
+
+test('validateSponsorSlot, validatePartnerInquiry, attachment chat validation, and share URLs', () => {
+  assert.equal(
+    validateSponsorSlot({
+      sponsorName: 'Acme',
+      headline: 'Cloud credits for founders',
+      description: 'Get started fast with zero setup.',
+      ctaLabel: 'Claim',
+      ctaUrl: 'http://insecure.example.com',
+      tier: 'partner',
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validateSponsorSlot({
+      sponsorName: 'Acme',
+      headline: 'Cloud credits for founders',
+      description: 'Get started fast with zero setup.',
+      ctaLabel: 'Claim',
+      ctaUrl: 'https://acme.example.com/founders',
+      tier: 'partner',
+    }).ok,
+    true,
+  );
+
+  assert.equal(
+    validatePartnerInquiry({
+      contactName: 'David',
+      contactEmail: 'invalid-email',
+      plan: 'founder_studio',
+      message: 'We would love to join Founder Studio.',
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validatePartnerInquiry({
+      contactName: 'David',
+      contactEmail: 'david@rupal.example',
+      plan: 'ecosystem_sponsor',
+      message: 'Interested in sponsoring founder workshops.',
+    }).ok,
+    true,
+  );
+
+  assert.equal(validateChatMessagePayload('', '', true).ok, true);
+  assert.ok(buildPostShareUrl('post_123').includes('post=post_123'));
+});

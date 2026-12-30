@@ -1,9 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
-import { Image as ImageIcon, Link2, Sparkles, Trash2, Upload, Video, X } from 'lucide-react';
+import {
+  FileText,
+  Image as ImageIcon,
+  Link2,
+  Paperclip,
+  Sparkles,
+  Trash2,
+  Upload,
+  Video,
+  X,
+} from 'lucide-react';
 import { parseTagsInput, validatePostPayload } from '../utils/platformLogic';
-import { compressImageFile, resolveMedia } from '../utils/mediaUtils';
+import {
+  compressImageFile,
+  formatFileSize,
+  readDocumentAttachment,
+  resolveMedia,
+  SAFE_DOC_ACCEPT,
+} from '../utils/mediaUtils';
 import { runReplyWingman } from '../services/aiClient';
-import type { FundingStage, MediaType, PostCategory, UserRole } from '../types/platform';
+import type {
+  FileAttachmentPayload,
+  FundingStage,
+  MediaType,
+  PostCategory,
+  UserRole,
+} from '../types/platform';
 
 export interface PublishPostPayload {
   category: PostCategory;
@@ -19,6 +41,7 @@ export interface PublishPostPayload {
   mediaType: MediaType;
   mediaBlobDataUrl?: string;
   mediaBlobMimeType?: 'image/jpeg' | 'image/webp' | 'image/png';
+  attachment?: FileAttachmentPayload | null;
 }
 
 interface ComposerModalProps {
@@ -68,12 +91,14 @@ export function ComposerModal({
   const [uploadedSizeLabel, setUploadedSizeLabel] = useState('');
   const [localVideoObjectUrl, setLocalVideoObjectUrl] = useState('');
   const [mediaProcessing, setMediaProcessing] = useState(false);
+  const [docAttachment, setDocAttachment] = useState<FileAttachmentPayload | null>(null);
 
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [polishing, setPolishing] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const docInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -89,6 +114,7 @@ export function ComposerModal({
     setUploadedImageDataUrl('');
     setUploadedSizeLabel('');
     setLocalVideoObjectUrl('');
+    setDocAttachment(null);
     setError('');
   }, [open, defaultCategory, initialMediaTab, prefill]);
 
@@ -243,6 +269,7 @@ export function ComposerModal({
         mediaType: finalMediaType,
         mediaBlobDataUrl: uploadedImageDataUrl || undefined,
         mediaBlobMimeType: uploadedImageDataUrl ? uploadedImageMime : undefined,
+        attachment: docAttachment,
       });
       onClose();
     } catch (err) {
@@ -463,6 +490,62 @@ export function ComposerModal({
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
+              </div>
+            )}
+
+            {/* Safe Document / Pitch Deck Attachment */}
+            <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+              <input
+                ref={docInputRef}
+                type="file"
+                accept={SAFE_DOC_ACCEPT}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setError('');
+                  try {
+                    const loaded = await readDocumentAttachment(file, { isSignedIn });
+                    setDocAttachment(loaded);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Unable to attach file.');
+                  } finally {
+                    if (docInputRef.current) docInputRef.current.value = '';
+                  }
+                }}
+                className="hidden"
+                id="post-doc-file"
+              />
+              <label
+                htmlFor="post-doc-file"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-[11px] font-semibold text-[#0B0B0B] shadow-rupal-xs hover:text-[#B3001B] transition-colors cursor-pointer"
+              >
+                <Paperclip className="w-3.5 h-3.5 text-[#B3001B]" aria-hidden="true" />
+                <span>Attach Deck / Doc</span>
+              </label>
+              <span className="text-[10px] text-zinc-500">
+                PDF, DOC, PPTX, XLSX, TXT, CSV {isSignedIn ? '(≤280 KB)' : '(≤5 MB preview)'}
+              </span>
+            </div>
+
+            {docAttachment && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white shadow-rupal-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText className="w-4 h-4 text-[#B3001B] shrink-0" aria-hidden="true" />
+                  <span className="text-xs font-semibold text-[#0B0B0B] truncate">
+                    {docAttachment.fileName}
+                  </span>
+                  <span className="text-[10px] text-zinc-500 shrink-0">
+                    {formatFileSize(docAttachment.sizeBytes)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDocAttachment(null)}
+                  aria-label="Remove document attachment"
+                  className="p-1 rounded-lg text-zinc-500 hover:text-[#B3001B] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
               </div>
             )}
           </div>

@@ -16,6 +16,7 @@ import {
   AGENT_INTERVAL_MS,
   agentCache,
   buildAgentStatusPayload,
+  fetchExternalComments,
   getAgentPostsPayload,
   runWebDiscoveryAgent,
 } from './server/webAgentCore.ts';
@@ -25,14 +26,35 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '512kb' }));
 
-app.use(express.json({ limit: '1mb' }));
+// Security headers across all responses
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+
+function resolveSafeAllowedOrigin(): string {
+  const raw = process.env.ALLOWED_ORIGIN?.trim() || '';
+  if (!raw || raw === '*') return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
 
 // Optional CORS allow-list for split frontend/backend GitHub deployments
 app.use('/api', (req: Request, res: Response, next: NextFunction) => {
-  const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim();
+  const allowedOrigin = resolveSafeAllowedOrigin();
   if (allowedOrigin) {
     res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   }
@@ -42,6 +64,38 @@ app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   }
   next();
 });
+
+// Lightweight in-memory sliding-window rate limiter per client IP
+const rateBuckets = new Map<string, number[]>();
+function createRateLimiter(bucketPrefix: string, maxRequests: number, windowMs: number) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const now = Date.now();
+    const forwarded = req.headers['x-forwarded-for'];
+    const ip = (Array.isArray(forwarded) ? forwarded[0] : forwarded || req.socket.remoteAddress || 'unknown')
+      .split(',')[0]
+      .trim()
+      .slice(0, 64);
+    const key = `${bucketPrefix}:${ip}`;
+    const recent = (rateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+    if (recent.length >= maxRequests) {
+      res.status(429).json({ error: 'Too many requests right now. Please wait a moment and try again.' });
+      return;
+    }
+    recent.push(now);
+    rateBuckets.set(key, recent);
+    // Occasional bounded cleanup
+    if (rateBuckets.size > 500) {
+      for (const [entryKey, times] of rateBuckets.entries()) {
+        if (times.every((ts) => now - ts >= windowMs)) rateBuckets.delete(entryKey);
+      }
+    }
+    next();
+  };
+}
+
+const aiLimiter = createRateLimiter('ai', 14, 60_000);
+const syncLimiter = createRateLimiter('sync', 8, 60_000);
+const commentsLimiter = createRateLimiter('comments', 30, 60_000);
 
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
@@ -56,7 +110,14 @@ app.get('/api/agent/posts', (_req: Request, res: Response) => {
   res.json(getAgentPostsPayload());
 });
 
-app.post('/api/agent/sync', async (req: Request, res: Response) => {
+app.get('/api/agent/comments', commentsLimiter, async (req: Request, res: Response) => {
+  const sourceUrl = typeof req.query.url === 'string' ? req.query.url : '';
+  const sourceName = typeof req.query.source === 'string' ? req.query.source : '';
+  const result = await fetchExternalComments(sourceUrl, sourceName);
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/agent/sync', syncLimiter, async (req: Request, res: Response) => {
   const topic = cleanText(req.body?.topic, 100);
   try {
     const result = await runWebDiscoveryAgent(topic);
@@ -71,22 +132,22 @@ app.post('/api/agent/sync', async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/ai/roast', async (req: Request, res: Response) => {
+app.post('/api/ai/roast', aiLimiter, async (req: Request, res: Response) => {
   const result = await generatePitchRoast((req.body ?? {}) as Record<string, unknown>);
   res.status(result.status).json(result.body);
 });
 
-app.post('/api/ai/mashup', async (req: Request, res: Response) => {
+app.post('/api/ai/mashup', aiLimiter, async (req: Request, res: Response) => {
   const result = await generateStartupMashup((req.body ?? {}) as Record<string, unknown>);
   res.status(result.status).json(result.body);
 });
 
-app.post('/api/ai/decode', async (req: Request, res: Response) => {
+app.post('/api/ai/decode', aiLimiter, async (req: Request, res: Response) => {
   const result = await generateJargonDecode((req.body ?? {}) as Record<string, unknown>);
   res.status(result.status).json(result.body);
 });
 
-app.post('/api/ai/wingman', async (req: Request, res: Response) => {
+app.post('/api/ai/wingman', aiLimiter, async (req: Request, res: Response) => {
   const result = await generateReplyWingman((req.body ?? {}) as Record<string, unknown>);
   res.status(result.status).json(result.body);
 });

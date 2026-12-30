@@ -1,14 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { MessageCircle, UserPlus } from 'lucide-react';
 import { Avatar } from './Avatar';
-import { ROLE_LABELS, validateProfilePayload } from '../utils/platformLogic';
+import {
+  getConnectionStateForMember,
+  ROLE_LABELS,
+  validateProfilePayload,
+} from '../utils/platformLogic';
 import type { ConnectionRecord, FeedPost, MemberProfile, UserRole } from '../types/platform';
 
 interface ConnectionsViewProps {
   profile: MemberProfile;
   connections: ConnectionRecord[];
   bookmarkedPosts: FeedPost[];
+  discoverMembers?: MemberProfile[];
   isSignedIn: boolean;
   onSaveProfile: (updated: MemberProfile) => Promise<void>;
+  onSendConnection?: (member: MemberProfile, note: string) => Promise<void>;
   onRespondConnection: (connectionId: string, status: 'accepted' | 'declined') => Promise<void>;
   onRemoveConnection: (connectionId: string) => Promise<void>;
   onOpenPitch: (post: FeedPost) => void;
@@ -21,8 +28,10 @@ export function ConnectionsView({
   profile,
   connections,
   bookmarkedPosts,
+  discoverMembers = [],
   isSignedIn,
   onSaveProfile,
+  onSendConnection,
   onRespondConnection,
   onRemoveConnection,
   onOpenPitch,
@@ -30,6 +39,7 @@ export function ConnectionsView({
   onOpenProfile,
   onMessageUserId,
 }: ConnectionsViewProps) {
+  const [discoverRole, setDiscoverRole] = useState<UserRole | 'all'>('all');
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [handle, setHandle] = useState(profile.handle);
   const [role, setRole] = useState<UserRole>(profile.role);
@@ -42,6 +52,12 @@ export function ConnectionsView({
   const [saving, setSaving] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [savedBanner, setSavedBanner] = useState(false);
+
+  const filteredDiscoverMembers = useMemo(() => {
+    return discoverMembers
+      .filter((m) => m.userId !== profile.userId)
+      .filter((m) => (discoverRole === 'all' ? true : m.role === discoverRole));
+  }, [discoverMembers, profile.userId, discoverRole]);
 
   useEffect(() => {
     setDisplayName(profile.displayName);
@@ -254,6 +270,136 @@ export function ConnectionsView({
             </div>
           </section>
         )}
+
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display font-bold text-lg text-[#0B0B0B]">
+              Discover People <span className="text-sm font-normal text-zinc-500 tabular-nums">({filteredDiscoverMembers.length})</span>
+            </h2>
+            <div className="flex items-center gap-1 p-1 bg-white rounded-2xl shadow-rupal-xs overflow-x-auto no-scrollbar">
+              {([
+                ['all', 'Everyone'],
+                ['founder', 'Founders'],
+                ['investor', 'Investors'],
+                ['beginner', 'Beginners'],
+              ] as Array<[UserRole | 'all', string]>).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setDiscoverRole(val)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-all ${
+                    discoverRole === val
+                      ? 'bg-[#0B0B0B] text-white shadow-rupal-sm'
+                      : 'text-zinc-600 hover:text-[#0B0B0B]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredDiscoverMembers.length === 0 ? (
+            <p className="text-sm text-zinc-500 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-6">
+              No community members match this role filter yet.
+            </p>
+          ) : (
+            <div className="grid sm:grid-cols-2 gap-3">
+              {filteredDiscoverMembers.map((member) => {
+                const connState = getConnectionStateForMember(connections, profile.userId, member.userId);
+                const isSample = member.userId.startsWith('seed_');
+                const isCommunity = member.userId.startsWith('web_');
+                return (
+                  <div
+                    key={member.userId}
+                    className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm hover:shadow-rupal-md transition-shadow p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenProfile?.(member.userId)}
+                        className="flex items-center gap-3 text-left w-full min-w-0 cursor-pointer group"
+                      >
+                        <Avatar
+                          name={member.displayName}
+                          src={member.avatarUrl}
+                          role={member.role}
+                          size="md"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-display font-bold text-sm text-[#0B0B0B] truncate group-hover:text-[#B3001B] transition-colors">
+                            {member.displayName}
+                          </p>
+                          <p className="text-[11px] text-zinc-500 truncate">
+                            <span className={member.role === 'investor' ? 'font-semibold text-[#B3001B]' : 'font-medium'}>
+                              {ROLE_LABELS[member.role]}
+                            </span>
+                            {isSample && <span> · Sample</span>}
+                            {isCommunity && <span> · Community</span>}
+                          </p>
+                        </div>
+                      </button>
+                      <p className="text-xs text-zinc-600 line-clamp-2 leading-relaxed">
+                        {member.headline || member.focus}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-2">
+                        {onOpenProfile && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenProfile(member.userId)}
+                            className="text-xs font-semibold text-zinc-600 hover:text-[#0B0B0B] cursor-pointer"
+                          >
+                            View Profile
+                          </button>
+                        )}
+                        {onMessageUserId && (
+                          <button
+                            type="button"
+                            onClick={() => onMessageUserId(member.userId)}
+                            aria-label={`Message ${member.displayName}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F5F5F7] text-[11px] font-semibold text-[#0B0B0B] hover:bg-[#B3001B] hover:text-white transition-colors cursor-pointer"
+                          >
+                            <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                            <span>Message</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {connState.status === 'none' && onSendConnection && (
+                        <button
+                          type="button"
+                          onClick={() => onSendConnection(member, `Hi ${member.displayName}, glad to connect on Core Joint.`)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0B0B0B] text-white text-[11px] font-semibold hover:bg-[#B3001B] transition-colors shrink-0 cursor-pointer"
+                        >
+                          <UserPlus className="w-3 h-3" aria-hidden="true" />
+                          <span>Connect</span>
+                        </button>
+                      )}
+                      {connState.status === 'outgoing_pending' && (
+                        <span className="text-[11px] text-zinc-500 whitespace-nowrap">Pending</span>
+                      )}
+                      {connState.status === 'accepted' && (
+                        <span className="text-[11px] font-semibold text-[#B3001B] whitespace-nowrap">Connected</span>
+                      )}
+                      {connState.status === 'incoming_pending' && connState.record && (
+                        <button
+                          type="button"
+                          onClick={() => onRespondConnection(connState.record!.connectionId, 'accepted')}
+                          className="px-3 py-1.5 rounded-xl bg-[#B3001B] text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Accept
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         <section className="space-y-3">
           <h2 className="font-display font-bold text-lg text-[#0B0B0B]">

@@ -78,11 +78,27 @@ function trimExcerpt(value: string, maxLen = 420): string {
   return `${cut.replace(/[.,;:!?-]+$/, '')}…`;
 }
 
+function cleanForumTitle(raw: string): string {
+  return raw
+    .replace(/^\s*(Show|Ask|Launch|Tell)\s+HN\s*:\s*/i, '')
+    .trim();
+}
+
+export interface ExternalComment {
+  commentId: string;
+  authorName: string;
+  body: string;
+  createdAtMs: number;
+  sourceName: string;
+  sourceUrl: string;
+  depth: number;
+}
+
 function isSafeHttpsUrl(raw: unknown): raw is string {
   if (typeof raw !== 'string') return false;
   try {
     const parsed = new URL(raw.trim());
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    return parsed.protocol === 'https:';
   } catch {
     return false;
   }
@@ -194,8 +210,8 @@ export function buildAgentStatusPayload() {
     intervalMinutes: Number((AGENT_INTERVAL_MS / 60000).toFixed(2)),
     intervalSeconds: Math.round(AGENT_INTERVAL_MS / 1000),
     platforms: hasGeminiApiKey()
-      ? ['Hacker News', 'Dev.to', 'Lobste.rs', 'GitHub', 'Web Search']
-      : ['Hacker News', 'Dev.to', 'Lobste.rs', 'GitHub'],
+      ? ['Founder Forum', 'Builder Community', 'Maker Circle', 'Open Source', 'Community Search']
+      : ['Founder Forum', 'Builder Community', 'Maker Circle', 'Open Source'],
     totalDiscovered: agentCache.posts.length,
     lastAddedCount: agentCache.lastAddedCount,
     lastSummary: agentCache.lastSummary,
@@ -440,7 +456,7 @@ async function fetchHackerNewsPosts(topicFocus: string): Promise<CachedWebPost[]
 
   if (showRes.status === 'fulfilled') {
     for (const hit of showRes.value.hits ?? []) {
-      const title = cleanText(hit.title || '', 140);
+      const title = cleanForumTitle(cleanText(hit.title || '', 140));
       const hnThreadUrl = hit.objectID
         ? `https://news.ycombinator.com/item?id=${hit.objectID}`
         : '';
@@ -450,11 +466,11 @@ async function fetchHackerNewsPosts(topicFocus: string): Promise<CachedWebPost[]
           ? hit.url
           : '';
       if (!title || !sourceUrl) continue;
-      const author = cleanText(hit.author || 'hn_founder', 60);
+      const author = cleanText(hit.author || 'founder_member', 60);
       const textBody = hit.story_text ? stripHtml(hit.story_text) : '';
       const body = trimExcerpt(
         textBody ||
-          `Launched publicly on Hacker News by @${author}. Join the live thread to give product feedback or connect with the builder.`,
+          `Shared by @${author} in the founder network. Leave feedback, ask a question, or connect directly with the builder.`,
         420,
       );
       const createdAtMs = hit.created_at_i ? hit.created_at_i * 1000 : now;
@@ -464,17 +480,17 @@ async function fetchHackerNewsPosts(topicFocus: string): Promise<CachedWebPost[]
         authorId: makeWebAuthorId(author),
         authorName: author,
         authorRole: 'founder',
-        authorHeadline: 'Founder launch via Show HN',
+        authorHeadline: 'Founder · Product Launch',
         authorAvatarUrl: '',
         category: 'pitch',
         title,
         body,
         codeSnippet: '',
-        tags: q ? ['Show HN', 'Launch', cleanText(q, 20)] : ['Show HN', 'Launch', 'Founder'],
+        tags: q ? ['Product Launch', 'Founders', cleanText(q, 20)] : ['Product Launch', 'Founders', 'Build'],
         stage: 'Idea',
         fundingTarget: '',
         traction: hit.points
-          ? `${hit.points} HN pts · ${hit.num_comments || 0} comments`
+          ? `${hit.points} upvotes · ${hit.num_comments || 0} replies`
           : '',
         imageUrl: '',
         likesCount: Math.max(0, Number(hit.points) || 0),
@@ -483,7 +499,7 @@ async function fetchHackerNewsPosts(topicFocus: string): Promise<CachedWebPost[]
         updatedAtMs: createdAtMs,
         source: 'web',
         sourceUrl,
-        sourceName: 'Hacker News',
+        sourceName: 'Founder Forum',
         originalPoster: `@${author}`,
         discoveredAtMs: now,
       });
@@ -492,7 +508,8 @@ async function fetchHackerNewsPosts(topicFocus: string): Promise<CachedWebPost[]
 
   if (thesisRes.status === 'fulfilled') {
     for (const hit of thesisRes.value.hits ?? []) {
-      const title = cleanText(hit.title || '', 140);
+      const rawTitle = cleanText(hit.title || '', 140);
+      const title = cleanForumTitle(rawTitle);
       const hnThreadUrl = hit.objectID
         ? `https://news.ycombinator.com/item?id=${hit.objectID}`
         : '';
@@ -502,9 +519,9 @@ async function fetchHackerNewsPosts(topicFocus: string): Promise<CachedWebPost[]
           ? hit.url
           : '';
       if (!title || !sourceUrl) continue;
-      const author = cleanText(hit.author || 'hn_member', 60);
+      const author = cleanText(hit.author || 'community_member', 60);
       const textBody = hit.story_text ? stripHtml(hit.story_text) : '';
-      const lowerTitle = title.toLowerCase();
+      const lowerTitle = rawTitle.toLowerCase();
       const isQuestion = lowerTitle.startsWith('ask hn') || lowerTitle.includes('?');
       const isThesis =
         lowerTitle.includes('vc') ||
@@ -513,7 +530,7 @@ async function fetchHackerNewsPosts(topicFocus: string): Promise<CachedWebPost[]
         lowerTitle.includes('fund');
       const body = trimExcerpt(
         textBody ||
-          `Public startup discussion shared on Hacker News by @${author}. Open the source thread to read replies and join the conversation.`,
+          `Startup discussion shared by @${author}. Read the replies below and join the conversation.`,
         420,
       );
       const createdAtMs = hit.created_at_i ? hit.created_at_i * 1000 : now;
@@ -524,14 +541,14 @@ async function fetchHackerNewsPosts(topicFocus: string): Promise<CachedWebPost[]
         authorName: author,
         authorRole: isThesis ? 'investor' : 'founder',
         authorHeadline: isThesis
-          ? 'Startup & investor thread · HN'
-          : 'Community discussion · HN',
+          ? 'Investor & Startup Partner'
+          : 'Founder & Builder',
         authorAvatarUrl: '',
         category: isQuestion ? 'question' : isThesis ? 'thesis' : 'build_log',
         title,
         body,
         codeSnippet: '',
-        tags: isThesis ? ['Investing', 'Startups'] : ['Hacker News', 'Discussion'],
+        tags: isThesis ? ['Investing', 'Startups'] : ['Founders', 'Discussion'],
         stage: '',
         fundingTarget: '',
         traction: '',
@@ -542,7 +559,7 @@ async function fetchHackerNewsPosts(topicFocus: string): Promise<CachedWebPost[]
         updatedAtMs: createdAtMs,
         source: 'web',
         sourceUrl,
-        sourceName: 'Hacker News',
+        sourceName: 'Founder Forum',
         originalPoster: `@${author}`,
         discoveredAtMs: now,
       });
@@ -588,13 +605,13 @@ async function fetchDevToPosts(topicFocus: string): Promise<CachedWebPost[]> {
     const sourceUrl = isSafeHttpsUrl(article.url) ? article.url : '';
     if (!title || !sourceUrl) continue;
     const posterName = cleanText(
-      article.user?.name || article.user?.username || 'Dev.to Builder',
+      article.user?.name || article.user?.username || 'Community Builder',
       60,
     );
     const username = cleanText(article.user?.username || '', 40);
     const body = trimExcerpt(
       stripHtml(article.description || '') ||
-        `Published on Dev.to by ${posterName}. Open the original article to comment and connect with the author.`,
+        `Shared by ${posterName}. Jump into the comments below or connect directly.`,
       420,
     );
     const createdAtMs = article.published_timestamp
@@ -617,10 +634,10 @@ async function fetchDevToPosts(topicFocus: string): Promise<CachedWebPost[]> {
       authorRole: kind === 'beginner' ? 'beginner' : 'founder',
       authorHeadline:
         kind === 'beginner'
-          ? 'Tech beginner guide · Dev.to'
+          ? 'Tech Beginner · Learning'
           : kind === 'entrepreneur'
-            ? 'Entrepreneurship · Dev.to'
-            : 'Founder & builder post · Dev.to',
+            ? 'Entrepreneur · Strategy'
+            : 'Founder & Builder',
       authorAvatarUrl: isSafeHttpsUrl(article.user?.profile_image_90)
         ? article.user!.profile_image_90!
         : '',
@@ -643,7 +660,7 @@ async function fetchDevToPosts(topicFocus: string): Promise<CachedWebPost[]> {
       updatedAtMs: createdAtMs,
       source: 'web',
       sourceUrl,
-      sourceName: 'Dev.to',
+      sourceName: 'Builder Community',
       originalPoster: username ? `@${username}` : posterName,
       discoveredAtMs: now,
     });
@@ -678,7 +695,7 @@ async function fetchLobstersPosts(): Promise<CachedWebPost[]> {
     const createdAtMs = story.created_at ? Date.parse(story.created_at) || now : now;
     const body = trimExcerpt(
       stripHtml(story.description_plain || '') ||
-        `Fresh engineering and product thread shared on Lobste.rs by @${poster}. Join the open discussion for architecture and build feedback.`,
+        `Engineering and product thread shared by @${poster}. Join the discussion below for architecture and build feedback.`,
       420,
     );
 
@@ -688,7 +705,7 @@ async function fetchLobstersPosts(): Promise<CachedWebPost[]> {
       authorId: makeWebAuthorId(poster),
       authorName: poster,
       authorRole: 'founder',
-      authorHeadline: 'Developer thread · Lobste.rs',
+      authorHeadline: 'Product Builder',
       authorAvatarUrl: '',
       category: tags.includes('ask') ? 'question' : 'build_log',
       title,
@@ -705,7 +722,7 @@ async function fetchLobstersPosts(): Promise<CachedWebPost[]> {
       updatedAtMs: createdAtMs,
       source: 'web',
       sourceUrl,
-      sourceName: 'Lobste.rs',
+      sourceName: 'Maker Circle',
       originalPoster: `@${poster}`,
       discoveredAtMs: now,
     });
@@ -739,7 +756,7 @@ async function fetchGitHubProjects(topicFocus: string): Promise<CachedWebPost[]>
     const owner = cleanText(repo.owner?.login || 'github_dev', 60);
     const body = trimExcerpt(
       stripHtml(repo.description || '') ||
-        `Open-source SaaS project actively updated by @${owner} on GitHub. Star, review the code, or collaborate with the maintainers.`,
+        `Open-source SaaS project actively built by @${owner}. Review the build or collaborate with the maintainers.`,
       420,
     );
     const tags = Array.isArray(repo.topics)
@@ -747,7 +764,7 @@ async function fetchGitHubProjects(topicFocus: string): Promise<CachedWebPost[]>
           .map((t) => cleanText(t, 20))
           .filter(Boolean)
           .slice(0, 3)
-      : ['Open Source', 'GitHub'];
+      : ['Open Source', 'Builders'];
     const createdAtMs = repo.pushed_at ? Date.parse(repo.pushed_at) || now : now;
 
     out.push({
@@ -756,7 +773,7 @@ async function fetchGitHubProjects(topicFocus: string): Promise<CachedWebPost[]>
       authorId: makeWebAuthorId(owner),
       authorName: owner,
       authorRole: 'founder',
-      authorHeadline: 'Open-source builder · GitHub',
+      authorHeadline: 'Open-Source Founder',
       authorAvatarUrl: isSafeHttpsUrl(repo.owner?.avatar_url)
         ? repo.owner!.avatar_url!
         : '',
@@ -768,7 +785,7 @@ async function fetchGitHubProjects(topicFocus: string): Promise<CachedWebPost[]>
       stage: '',
       fundingTarget: '',
       traction: repo.stargazers_count
-        ? `${repo.stargazers_count} stars · ${repo.open_issues_count || 0} open issues`
+        ? `${repo.stargazers_count} stars · ${repo.open_issues_count || 0} open threads`
         : '',
       imageUrl: '',
       likesCount: Math.max(0, Number(repo.stargazers_count) || 0),
@@ -777,7 +794,7 @@ async function fetchGitHubProjects(topicFocus: string): Promise<CachedWebPost[]>
       updatedAtMs: createdAtMs,
       source: 'web',
       sourceUrl,
-      sourceName: 'GitHub',
+      sourceName: 'Open Source',
       originalPoster: `@${owner}`,
       discoveredAtMs: now,
     });
@@ -904,35 +921,35 @@ export async function runWebDiscoveryAgent(topicFocus = ''): Promise<{
     if (shouldPollSource('hn', startedAt, forceAll)) {
       tasks.push({
         key: 'hn',
-        label: 'Hacker News',
+        label: 'Founder Forum',
         promise: fetchHackerNewsPosts(cleanFocus),
       });
     }
     if (shouldPollSource('devto', startedAt, forceAll)) {
       tasks.push({
         key: 'devto',
-        label: 'Dev.to',
+        label: 'Builder Community',
         promise: fetchDevToPosts(cleanFocus),
       });
     }
     if (shouldPollSource('lobsters', startedAt, forceAll)) {
       tasks.push({
         key: 'lobsters',
-        label: 'Lobste.rs',
+        label: 'Maker Circle',
         promise: fetchLobstersPosts(),
       });
     }
     if (shouldPollSource('github', startedAt, forceAll)) {
       tasks.push({
         key: 'github',
-        label: 'GitHub',
+        label: 'Open Source',
         promise: fetchGitHubProjects(cleanFocus),
       });
     }
     if (hasGeminiApiKey() && shouldPollSource('gemini', startedAt, forceAll)) {
       tasks.push({
         key: 'gemini',
-        label: 'Web Search',
+        label: 'Community Search',
         promise: Promise.race([
           fetchGeminiGroundedPosts(cleanFocus),
           new Promise<CachedWebPost[]>((_resolve, reject) =>
@@ -1036,5 +1053,252 @@ export async function runWebDiscoveryAgent(topicFocus = ''): Promise<{
     throw new Error(message);
   } finally {
     agentRunning = false;
+  }
+}
+
+interface HnItemNode {
+  id?: number;
+  author?: string | null;
+  text?: string | null;
+  created_at_i?: number;
+  type?: string;
+  children?: HnItemNode[];
+}
+
+interface DevToCommentNode {
+  id_code?: string;
+  created_at?: string;
+  body_html?: string;
+  user?: { name?: string; username?: string };
+  children?: DevToCommentNode[];
+}
+
+interface LobstersCommentNode {
+  short_id?: string;
+  created_at?: string;
+  comment_plain?: string;
+  comment?: string;
+  commenting_user?: string | { username?: string };
+  depth?: number;
+}
+
+interface GitHubIssueNode {
+  id?: number;
+  title?: string;
+  body?: string | null;
+  html_url?: string;
+  created_at?: string;
+  user?: { login?: string };
+}
+
+const externalCommentsCache = new Map<string, { fetchedAtMs: number; comments: ExternalComment[]; sourceLabel: string }>();
+const COMMENTS_CACHE_TTL_MS = 12 * 1000;
+const MAX_EXTERNAL_COMMENTS = 24;
+
+function flattenHnComments(nodes: HnItemNode[] | undefined, sourceUrl: string, depth: number, out: ExternalComment[]) {
+  if (!Array.isArray(nodes) || out.length >= MAX_EXTERNAL_COMMENTS || depth > 2) return;
+  for (const node of nodes) {
+    if (out.length >= MAX_EXTERNAL_COMMENTS) break;
+    if (node?.type === 'comment' && node.text && node.author) {
+      const text = trimExcerpt(stripHtml(node.text), 700);
+      if (text.length >= 2) {
+        out.push({
+          commentId: `hn_${node.id ?? out.length}`,
+          authorName: cleanText(node.author, 60) || 'hn_member',
+          body: text,
+          createdAtMs: node.created_at_i ? node.created_at_i * 1000 : Date.now(),
+          sourceName: 'Founder Forum',
+          sourceUrl,
+          depth,
+        });
+      }
+    }
+    if (Array.isArray(node.children) && node.children.length > 0 && depth < 2) {
+      flattenHnComments(node.children.slice(0, 4), sourceUrl, depth + 1, out);
+    }
+  }
+}
+
+function flattenDevToComments(nodes: DevToCommentNode[] | undefined, sourceUrl: string, depth: number, out: ExternalComment[]) {
+  if (!Array.isArray(nodes) || out.length >= MAX_EXTERNAL_COMMENTS || depth > 2) return;
+  for (const node of nodes) {
+    if (out.length >= MAX_EXTERNAL_COMMENTS) break;
+    const body = trimExcerpt(stripHtml(node.body_html || ''), 700);
+    if (body.length >= 2) {
+      out.push({
+        commentId: `devto_${cleanText(node.id_code || String(out.length), 32)}`,
+        authorName: cleanText(node.user?.name || node.user?.username || 'Community Builder', 60),
+        body,
+        createdAtMs: node.created_at ? Date.parse(node.created_at) || Date.now() : Date.now(),
+        sourceName: 'Builder Community',
+        sourceUrl,
+        depth,
+      });
+    }
+    if (Array.isArray(node.children) && node.children.length > 0 && depth < 2) {
+      flattenDevToComments(node.children.slice(0, 3), sourceUrl, depth + 1, out);
+    }
+  }
+}
+
+export async function fetchExternalComments(
+  rawSourceUrl: string,
+  rawSourceName = '',
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const cleanedUrl = rawSourceUrl.trim();
+  if (!isSafeHttpsUrl(cleanedUrl)) {
+    return { status: 400, body: { error: 'Provide a valid https:// discussion URL.', comments: [] } };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(cleanedUrl);
+  } catch {
+    return { status: 400, body: { error: 'Invalid URL format.', comments: [] } };
+  }
+
+  const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+  const cached = externalCommentsCache.get(cleanedUrl);
+  if (cached && Date.now() - cached.fetchedAtMs < COMMENTS_CACHE_TTL_MS) {
+    return {
+      status: 200,
+      body: {
+        comments: cached.comments,
+        sourceName: cached.sourceLabel,
+        syncedAtMs: cached.fetchedAtMs,
+        supported: true,
+      },
+    };
+  }
+
+  try {
+    const comments: ExternalComment[] = [];
+    let sourceLabel = cleanText(rawSourceName, 40) || getDomainLabel(cleanedUrl);
+
+    if (host === 'news.ycombinator.com') {
+      const id = parsed.searchParams.get('id') || '';
+      if (!/^\d{4,12}$/.test(id)) {
+        return { status: 400, body: { error: 'Invalid forum thread ID.', comments: [] } };
+      }
+      sourceLabel = 'Founder Forum';
+      const data = await fetchJsonWithTimeout<{ children?: HnItemNode[] }>(
+        `https://hn.algolia.com/api/v1/items/${id}`,
+        6000,
+      );
+      flattenHnComments(data.children, cleanedUrl, 0, comments);
+    } else if (host === 'dev.to') {
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (segments.length < 2 || !/^[a-zA-Z0-9_-]+$/.test(segments[0]) || !/^[a-zA-Z0-9_-]+$/.test(segments[1])) {
+        return { status: 400, body: { error: 'Invalid thread path.', comments: [] } };
+      }
+      sourceLabel = 'Builder Community';
+      const article = await fetchJsonWithTimeout<{ id?: number }>(
+        `https://dev.to/api/articles/${encodeURIComponent(segments[0])}/${encodeURIComponent(segments[1])}`,
+        6000,
+      );
+      if (typeof article.id === 'number' && Number.isFinite(article.id)) {
+        const list = await fetchJsonWithTimeout<DevToCommentNode[]>(
+          `https://dev.to/api/comments?a_id=${Math.floor(article.id)}`,
+          6000,
+        );
+        flattenDevToComments(list, cleanedUrl, 0, comments);
+      }
+    } else if (host === 'lobste.rs') {
+      const match = parsed.pathname.match(/^\/s\/([a-zA-Z0-9]{4,12})/);
+      if (!match) {
+        return { status: 400, body: { error: 'Invalid thread path.', comments: [] } };
+      }
+      sourceLabel = 'Maker Circle';
+      const story = await fetchJsonWithTimeout<{ comments?: LobstersCommentNode[] }>(
+        `https://lobste.rs/s/${match[1]}.json`,
+        6000,
+      );
+      for (const c of (story.comments || []).slice(0, MAX_EXTERNAL_COMMENTS)) {
+        const body = trimExcerpt(stripHtml(c.comment_plain || c.comment || ''), 700);
+        if (body.length < 2) continue;
+        const userName =
+          typeof c.commenting_user === 'string'
+            ? c.commenting_user
+            : c.commenting_user?.username || 'maker_member';
+        comments.push({
+          commentId: `lob_${cleanText(c.short_id || String(comments.length), 24)}`,
+          authorName: cleanText(userName, 60),
+          body,
+          createdAtMs: c.created_at ? Date.parse(c.created_at) || Date.now() : Date.now(),
+          sourceName: 'Maker Circle',
+          sourceUrl: cleanedUrl,
+          depth: Math.min(2, Math.max(0, Number(c.depth) || 0)),
+        });
+      }
+    } else if (host === 'github.com') {
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (
+        segments.length < 2 ||
+        !/^[a-zA-Z0-9._-]{1,64}$/.test(segments[0]) ||
+        !/^[a-zA-Z0-9._-]{1,80}$/.test(segments[1])
+      ) {
+        return { status: 400, body: { error: 'Invalid repository path.', comments: [] } };
+      }
+      sourceLabel = 'Open Source';
+      const issues = await fetchJsonWithTimeout<GitHubIssueNode[]>(
+        `https://api.github.com/repos/${encodeURIComponent(segments[0])}/${encodeURIComponent(segments[1])}/issues?state=open&per_page=10`,
+        6000,
+      );
+      if (Array.isArray(issues)) {
+        for (const issue of issues.slice(0, 12)) {
+          const title = cleanText(issue.title || '', 120);
+          const detail = trimExcerpt(stripHtml(issue.body || ''), 400);
+          if (!title) continue;
+          comments.push({
+            commentId: `gh_${issue.id ?? comments.length}`,
+            authorName: cleanText(issue.user?.login || 'contributor', 60),
+            body: detail ? `${title} — ${detail}` : title,
+            createdAtMs: issue.created_at ? Date.parse(issue.created_at) || Date.now() : Date.now(),
+            sourceName: 'Open Source',
+            sourceUrl: isSafeHttpsUrl(issue.html_url) ? issue.html_url : cleanedUrl,
+            depth: 0,
+          });
+        }
+      }
+    } else {
+      return {
+        status: 200,
+        body: {
+          comments: [],
+          sourceName: sourceLabel,
+          syncedAtMs: Date.now(),
+          supported: false,
+          message: 'Live replies sync automatically for connected community threads.',
+        },
+      };
+    }
+
+    const syncedAtMs = Date.now();
+    externalCommentsCache.set(cleanedUrl, { fetchedAtMs: syncedAtMs, comments, sourceLabel });
+    if (externalCommentsCache.size > 120) {
+      const oldestKey = externalCommentsCache.keys().next().value;
+      if (oldestKey) externalCommentsCache.delete(oldestKey);
+    }
+
+    return {
+      status: 200,
+      body: {
+        comments,
+        sourceName: sourceLabel,
+        syncedAtMs,
+        supported: true,
+      },
+    };
+  } catch (err) {
+    const { message } = getErrorPayload(err);
+    return {
+      status: 502,
+      body: {
+        error: `Could not sync live comments right now (${message}).`,
+        comments: cached?.comments ?? [],
+        syncedAtMs: cached?.fetchedAtMs ?? Date.now(),
+        supported: true,
+      },
+    };
   }
 }

@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import {
   ArrowUp,
+  ArrowUpRight,
   Bookmark,
+  Download,
   ExternalLink,
+  FileText,
   Flame,
   Handshake,
   MessageCircle,
@@ -14,7 +17,8 @@ import {
   X,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
-import { resolveMedia } from '../utils/mediaUtils';
+import { formatFileSize, resolveMedia, triggerSafeDownload } from '../utils/mediaUtils';
+import { fetchPostAttachment } from '../services/firestoreService';
 import {
   CATEGORY_LABELS,
   formatRelativeTime,
@@ -23,7 +27,13 @@ import {
   validateCommentPayload,
 } from '../utils/platformLogic';
 import { runReplyWingman } from '../services/aiClient';
-import type { FeedPost, PostCategory, PostComment, UserRole } from '../types/platform';
+import type {
+  ExternalComment,
+  FeedPost,
+  PostCategory,
+  PostComment,
+  UserRole,
+} from '../types/platform';
 
 interface PostCardProps {
   post: FeedPost;
@@ -46,8 +56,12 @@ interface PostCardProps {
   onConnectAuthor?: (post: FeedPost) => void;
   onMessageAuthor?: (post: FeedPost) => void;
   onOpenProfile?: (userId: string) => void;
+  onOpenDetail?: (post: FeedPost) => void;
   isNewSinceLastVisit?: boolean;
   resolvedMediaBlobUrl?: string;
+  externalComments?: ExternalComment[];
+  externalCommentsLoading?: boolean;
+  onSyncExternalComments?: (post: FeedPost) => void;
 }
 
 const REPLY_STARTERS: Record<PostCategory, string[]> = {
@@ -94,8 +108,12 @@ export function PostCard({
   onConnectAuthor,
   onMessageAuthor,
   onOpenProfile,
+  onOpenDetail,
   isNewSinceLastVisit = false,
   resolvedMediaBlobUrl,
+  externalComments = [],
+  externalCommentsLoading = false,
+  onSyncExternalComments,
 }: PostCardProps) {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [draft, setDraft] = useState('');
@@ -105,6 +123,24 @@ export function PostCard({
   const [wingmanTip, setWingmanTip] = useState<{ suggestion: string; punchyAlternative: string } | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [downloadingDoc, setDownloadingDoc] = useState(false);
+
+  const handleDownloadAttachment = async () => {
+    if (!post.hasAttachment || downloadingDoc) return;
+    if (post.localAttachmentUrl) {
+      triggerSafeDownload(post.localAttachmentUrl, post.attachmentName || 'document');
+      return;
+    }
+    setDownloadingDoc(true);
+    try {
+      const record = await fetchPostAttachment(post.postId);
+      if (record?.dataUrl) {
+        triggerSafeDownload(record.dataUrl, record.fileName || post.attachmentName || 'document');
+      }
+    } finally {
+      setDownloadingDoc(false);
+    }
+  };
 
   const effectiveMediaUrl = resolvedMediaBlobUrl || post.mediaUrl || post.imageUrl;
   const media = resolveMedia(effectiveMediaUrl, post.mediaType);
@@ -116,6 +152,32 @@ export function PostCard({
       ? post.sourceUrl
       : '';
   const sortedComments = sortCommentsChronological(comments);
+  const unifiedComments = [
+    ...sortedComments.map((c) => ({
+      id: c.commentId,
+      authorId: c.authorId,
+      authorName: c.authorName,
+      authorRole: c.authorRole,
+      body: c.body,
+      createdAtMs: c.createdAtMs,
+      sourceLabel: '' as string,
+      depth: 0,
+    })),
+    ...externalComments.map((ext) => {
+      const handle = ext.authorName.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 22) || 'member';
+      return {
+        id: ext.commentId,
+        authorId: `web_comment_${handle}`,
+        authorName: ext.authorName,
+        authorRole: 'founder' as UserRole,
+        body: ext.body,
+        createdAtMs: ext.createdAtMs,
+        sourceLabel: ext.sourceName || post.sourceName || 'Community',
+        depth: Math.min(ext.depth || 0, 2),
+      };
+    }),
+  ].sort((a, b) => a.createdAtMs - b.createdAtMs);
+  const totalCommentCount = Math.max(post.commentsCount, sortedComments.length + externalComments.length);
   const starterPrompts = REPLY_STARTERS[post.category] || REPLY_STARTERS.build_log;
 
   const handleToggleComments = () => {
@@ -123,6 +185,9 @@ export function PostCard({
     setCommentsOpen(next);
     if (next) {
       onExpandComments(post.postId);
+      if (isWebPost && onSyncExternalComments) {
+        onSyncExternalComments(post);
+      }
     } else if (onCollapseComments) {
       onCollapseComments(post.postId);
     }
@@ -208,7 +273,7 @@ export function PostCard({
               New
             </span>
           )}
-          {!isWebPost && !isOwnPost && onMessageAuthor && (
+          {!isOwnPost && onMessageAuthor && (
             <button
               type="button"
               onClick={() => onMessageAuthor(post)}
@@ -218,7 +283,7 @@ export function PostCard({
               <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
-          {!isWebPost && !isOwnPost && onConnectAuthor && connectionStatus === 'none' && (
+          {!isOwnPost && onConnectAuthor && connectionStatus === 'none' && (
             <button
               type="button"
               onClick={() => onConnectAuthor(post)}
@@ -229,10 +294,10 @@ export function PostCard({
               <span className="hidden sm:inline">Connect</span>
             </button>
           )}
-          {!isWebPost && connectionStatus === 'outgoing_pending' && (
+          {connectionStatus === 'outgoing_pending' && (
             <span className="text-[11px] sm:text-xs text-zinc-500 whitespace-nowrap">Pending</span>
           )}
-          {!isWebPost && connectionStatus === 'accepted' && (
+          {connectionStatus === 'accepted' && (
             <span className="text-[11px] sm:text-xs font-semibold text-[#B3001B] whitespace-nowrap">Connected</span>
           )}
           <span
@@ -246,11 +311,41 @@ export function PostCard({
       </div>
 
       {/* Content */}
-      <h2 className="font-display font-bold text-[17px] sm:text-xl leading-snug tracking-tight text-[#0B0B0B] mb-2 sm:mb-2.5">
-        {post.title}
-      </h2>
+      <div className="flex flex-wrap items-center gap-2 mb-1.5">
+        {post.isFeatured && (
+          <span className="px-2 py-0.5 rounded-full bg-[#FDF2F4] text-[10px] font-bold text-[#B3001B]">
+            Featured
+          </span>
+        )}
+        {post.source === 'seed' && (
+          <span className="text-[11px] font-medium text-zinc-400">
+            Sample profile thread
+          </span>
+        )}
+        {post.source === 'web' && post.sourceName && (
+          <span className="text-[11px] font-medium text-zinc-400">
+            {post.sourceName}
+          </span>
+        )}
+      </div>
 
-      <p className="text-[14px] sm:text-[15px] leading-relaxed text-zinc-700 whitespace-pre-line mb-3 sm:mb-4 max-w-[68ch]">
+      {onOpenDetail ? (
+        <button
+          type="button"
+          onClick={() => onOpenDetail(post)}
+          className="block text-left group cursor-pointer mb-2 sm:mb-2.5"
+        >
+          <h2 className="font-display font-bold text-[17px] sm:text-xl leading-snug tracking-tight text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors">
+            {post.title}
+          </h2>
+        </button>
+      ) : (
+        <h2 className="font-display font-bold text-[17px] sm:text-xl leading-snug tracking-tight text-[#0B0B0B] mb-2 sm:mb-2.5">
+          {post.title}
+        </h2>
+      )}
+
+      <p className="text-[14px] sm:text-[15px] leading-relaxed text-zinc-700 whitespace-pre-line mb-3 sm:mb-4 max-w-[68ch] line-clamp-6">
         {post.body}
       </p>
 
@@ -327,6 +422,32 @@ export function PostCard({
         </div>
       )}
 
+      {/* Optional attached document / pitch deck */}
+      {post.hasAttachment && post.attachmentName && (
+        <div className="mb-3 sm:mb-4 flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-[#F5F5F7] shadow-rupal-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-rupal-xs">
+              <FileText className="w-4 h-4 text-[#B3001B]" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#0B0B0B] truncate">{post.attachmentName}</p>
+              <p className="text-[10px] text-zinc-500">
+                Document · {formatFileSize(post.attachmentSizeBytes || 0)}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleDownloadAttachment}
+            disabled={downloadingDoc}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-xs font-semibold text-[#0B0B0B] shadow-rupal-xs hover:bg-[#0B0B0B] hover:text-white transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{downloadingDoc ? '...' : 'Get'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Quiet inline metadata tags + optional ecosystem source link (Zero-Pill) */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 mb-3.5 sm:mb-5">
         <div className="flex items-center flex-wrap gap-x-2 gap-y-1">
@@ -345,7 +466,7 @@ export function PostCard({
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 font-medium text-zinc-500 hover:text-[#B3001B] transition-colors whitespace-nowrap shrink-0"
           >
-            <span>Open thread on {post.sourceName || 'web'}</span>
+            <span>Original link</span>
             <ExternalLink className="w-3 h-3" aria-hidden="true" />
           </a>
         )}
@@ -415,7 +536,7 @@ export function PostCard({
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="tabular-nums">{Math.max(post.commentsCount, comments.length)}</span>
+            <span className="tabular-nums">{totalCommentCount}</span>
           </button>
 
           <button
@@ -429,31 +550,52 @@ export function PostCard({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onToggleBookmark(post.postId)}
-          aria-pressed={isBookmarked}
-          aria-label={isBookmarked ? `Remove bookmark for ${post.title}` : `Bookmark ${post.title}`}
-          className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-            isBookmarked
-              ? 'bg-[#0B0B0B] text-white shadow-rupal-sm'
-              : 'bg-[#F5F5F7] text-zinc-600 hover:text-[#0B0B0B]'
-          }`}
-        >
-          <Bookmark className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-white' : ''}`} aria-hidden="true" />
-          <span className="hidden sm:inline">{isBookmarked ? 'Saved' : 'Save'}</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          {onOpenDetail && (
+            <button
+              type="button"
+              onClick={() => onOpenDetail(post)}
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl bg-[#F5F5F7] text-xs font-semibold text-[#0B0B0B] hover:bg-[#0B0B0B] hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label={`Open full post details for ${post.title}`}
+            >
+              <span className="hidden sm:inline">Full post</span>
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onToggleBookmark(post.postId)}
+            aria-pressed={isBookmarked}
+            aria-label={isBookmarked ? `Remove bookmark for ${post.title}` : `Bookmark ${post.title}`}
+            className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              isBookmarked
+                ? 'bg-[#0B0B0B] text-white shadow-rupal-sm'
+                : 'bg-[#F5F5F7] text-zinc-600 hover:text-[#0B0B0B]'
+            }`}
+          >
+            <Bookmark className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-white' : ''}`} aria-hidden="true" />
+            <span className="hidden sm:inline">{isBookmarked ? 'Saved' : 'Save'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Expandable Comments */}
       {commentsOpen && (
         <div className="mt-4 rounded-2xl bg-[#F5F5F7] p-3.5 sm:p-4 space-y-3.5">
-          {sortedComments.length === 0 ? (
+          {externalCommentsLoading && unifiedComments.length === 0 && (
+            <p className="text-xs text-zinc-500 px-1">Loading synced replies...</p>
+          )}
+          {!externalCommentsLoading && unifiedComments.length === 0 ? (
             <p className="text-xs text-zinc-500 px-1">No replies yet. Start the conversation below.</p>
           ) : (
             <div className="space-y-3">
-              {sortedComments.map((comment) => (
-                <div key={comment.commentId} className="flex gap-2.5 sm:gap-3 text-sm">
+              {unifiedComments.map((comment) => (
+                <div
+                  key={comment.id}
+                  className={`flex gap-2.5 sm:gap-3 text-sm ${
+                    comment.depth === 1 ? 'ml-4 sm:ml-6' : comment.depth >= 2 ? 'ml-7 sm:ml-10' : ''
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => onOpenProfile?.(comment.authorId)}
@@ -470,14 +612,19 @@ export function PostCard({
                       >
                         {comment.authorName}
                       </button>
-                      <span className="text-zinc-500">{ROLE_LABELS[comment.authorRole]}</span>
+                      <span className="text-zinc-500">
+                        {comment.sourceLabel || ROLE_LABELS[comment.authorRole]}
+                      </span>
                       <span className="text-zinc-300" aria-hidden="true">·</span>
                       <span className="text-zinc-500 tabular-nums">{formatRelativeTime(comment.createdAtMs)}</span>
                     </div>
-                    <p className="text-zinc-700 leading-relaxed text-[13.5px]">{comment.body}</p>
+                    <p className="text-zinc-700 leading-relaxed text-[13.5px] whitespace-pre-line">{comment.body}</p>
                   </div>
                 </div>
               ))}
+              {externalCommentsLoading && (
+                <p className="text-[11px] text-zinc-400 px-1">Checking for new replies...</p>
+              )}
             </div>
           )}
 

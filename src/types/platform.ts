@@ -11,12 +11,15 @@ export type AiLabMode = 'roast' | 'mashup' | 'decode';
 export type AppView =
   | 'feed'
   | 'pitches'
+  | 'post-detail'
   | 'messages'
   | 'people'
   | 'ai-lab'
   | 'analytics'
   | 'connections'
-  | 'profile';
+  | 'profile'
+  | 'partner'
+  | 'admin';
 
 export type MediaType = '' | 'image' | 'video';
 
@@ -83,6 +86,11 @@ export interface MemberProfile {
   offering: string;
   location: string;
   avatarUrl: string;
+  coverUrl?: string;
+  hasCustomAvatar?: boolean;
+  hasCustomCover?: boolean;
+  isVerifiedMember?: boolean;
+  isSuspended?: boolean;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -117,6 +125,13 @@ export interface FeedPost {
   mediaUrl?: string;
   mediaType?: MediaType;
   hasMediaBlob?: boolean;
+  hasAttachment?: boolean;
+  attachmentName?: string;
+  attachmentMimeType?: string;
+  attachmentSizeBytes?: number;
+  localAttachmentUrl?: string;
+  isFeatured?: boolean;
+  isHidden?: boolean;
   likesCount: number;
   commentsCount: number;
   createdAtMs: number;
@@ -126,6 +141,14 @@ export interface FeedPost {
   sourceName?: string;
   originalPoster?: string;
   discoveredAtMs?: number;
+}
+
+export interface FileAttachmentPayload {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataUrl: string;
+  isLocalOnly?: boolean;
 }
 
 export interface PostMediaRecord {
@@ -166,7 +189,91 @@ export interface ChatMessage {
   senderRole: UserRole;
   body: string;
   mediaUrl: string;
-  mediaType: '' | 'image';
+  mediaType: '' | 'image' | 'file';
+  attachmentId?: string;
+  attachmentName?: string;
+  attachmentMimeType?: string;
+  attachmentSizeBytes?: number;
+  localAttachmentUrl?: string;
+  createdAtMs: number;
+}
+
+export interface ExternalComment {
+  commentId: string;
+  authorName: string;
+  body: string;
+  createdAtMs: number;
+  sourceName: string;
+  sourceUrl: string;
+  depth: number;
+}
+
+export interface ExternalCommentsResponse {
+  comments: ExternalComment[];
+  sourceName: string;
+  syncedAtMs: number;
+  supported: boolean;
+  message?: string;
+  error?: string;
+}
+
+export interface PlatformSettings {
+  autoSunsetThreshold: number;
+  curatedProfilesEnabled: boolean;
+  curatedThreadsEnabled: boolean;
+  sponsoredSlotsEnabled: boolean;
+  maintenanceBanner: string;
+  updatedByEmail?: string;
+  updatedAtMs?: number;
+}
+
+export interface EcosystemPresenceState {
+  realUsersCount: number;
+  threshold: number;
+  progressPct: number;
+  sampleVisibilityRatio: number;
+  sunsetComplete: boolean;
+  stageLabel: string;
+}
+
+export type SponsorTier = 'partner' | 'featured' | 'pro_spotlight';
+
+export interface SponsorSlot {
+  slotId: string;
+  sponsorName: string;
+  headline: string;
+  description: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  tier: SponsorTier;
+  active: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type PartnerPlan = 'founder_studio' | 'investor_syndicate' | 'ecosystem_sponsor';
+export type InquiryStatus = 'new' | 'contacted' | 'active' | 'archived';
+
+export interface PartnerInquiry {
+  inquiryId: string;
+  userId: string;
+  contactName: string;
+  contactEmail: string;
+  companyName: string;
+  plan: PartnerPlan;
+  message: string;
+  status: InquiryStatus;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface AdminAuditLog {
+  logId: string;
+  adminEmail: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
   createdAtMs: number;
 }
 

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Bookmark, Flame, Plus } from 'lucide-react';
 import { PostCard } from './PostCard';
 import { filterPitches } from '../utils/platformLogic';
-import type { FeedPost, FundingStage, PostComment, UserRole } from '../types/platform';
+import type { ExternalComment, FeedPost, FundingStage, PostComment, UserRole } from '../types/platform';
 
 interface PitchesViewProps {
   posts: FeedPost[];
@@ -20,6 +20,10 @@ interface PitchesViewProps {
   onCollapseComments?: (postId: string) => void;
   onRoastPitch: (post: FeedPost) => void;
   onOpenProfile?: (userId: string) => void;
+  onOpenDetail?: (post: FeedPost) => void;
+  externalCommentsByPost?: Record<string, ExternalComment[]>;
+  externalCommentsLoadingMap?: Record<string, boolean>;
+  onSyncExternalComments?: (post: FeedPost) => void;
 }
 
 const STAGES: (FundingStage | 'all')[] = ['all', 'Idea', 'Pre-Seed', 'Seed', 'Series A'];
@@ -40,6 +44,10 @@ export function PitchesView({
   onCollapseComments,
   onRoastPitch,
   onOpenProfile,
+  onOpenDetail,
+  externalCommentsByPost = {},
+  externalCommentsLoadingMap = {},
+  onSyncExternalComments,
 }: PitchesViewProps) {
   const [stage, setStage] = useState<FundingStage | 'all'>('all');
   const [watchlistOnly, setWatchlistOnly] = useState(false);
@@ -154,6 +162,10 @@ export function PitchesView({
               onCollapseComments={onCollapseComments}
               onRoastPitch={onRoastPitch}
               onOpenProfile={onOpenProfile}
+              onOpenDetail={onOpenDetail}
+              externalComments={externalCommentsByPost[post.postId] || []}
+              externalCommentsLoading={Boolean(externalCommentsLoadingMap[post.postId])}
+              onSyncExternalComments={onSyncExternalComments}
             />
           ))}
         </div>

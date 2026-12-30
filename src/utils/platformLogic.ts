@@ -4,12 +4,16 @@ import type {
   CategoryMetric,
   ChatConversation,
   ConnectionRecord,
+  EcosystemPresenceState,
   FeedPost,
   FundingStage,
   MemberProfile,
+  PartnerPlan,
+  PlatformSettings,
   PostCategory,
   PostComment,
   RoleMetric,
+  SponsorTier,
   TimelineBucket,
   UserRole,
 } from '../types/platform';
@@ -477,11 +481,12 @@ export function makeConversationId(userA: string, userB: string): string {
 export function validateChatMessagePayload(
   body: string,
   mediaUrl: string = '',
+  hasAttachment: boolean = false,
 ): { ok: boolean; error?: string } {
   const cleanBody = body.trim();
   const cleanMedia = mediaUrl.trim();
-  if (!cleanBody && !cleanMedia) {
-    return { ok: false, error: 'Type a message or attach an image.' };
+  if (!cleanBody && !cleanMedia && !hasAttachment) {
+    return { ok: false, error: 'Type a message or attach an image/file.' };
   }
   if (cleanBody.length > 1500) {
     return { ok: false, error: 'Message cannot exceed 1,500 characters.' };
@@ -677,3 +682,197 @@ export function rankFeedAlgorithmically(
   };
 }
 
+export const ADMIN_EMAIL = 'rupalinvestor@gmail.com';
+
+export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
+  autoSunsetThreshold: 5000,
+  curatedProfilesEnabled: true,
+  curatedThreadsEnabled: true,
+  sponsoredSlotsEnabled: true,
+  maintenanceBanner: '',
+};
+
+export function isAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return email.trim().toLowerCase() === ADMIN_EMAIL;
+}
+
+export function isSafeHttpsUrl(raw?: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Smoothly tapers curated sample profiles/threads as verified real members grow,
+ * retiring them automatically once realUsersCount >= settings.autoSunsetThreshold (default 5,000).
+ */
+export function computeEcosystemPresence(
+  realUsersCount: number,
+  settings: PlatformSettings = DEFAULT_PLATFORM_SETTINGS,
+): EcosystemPresenceState {
+  const threshold = Math.max(100, Math.floor(settings.autoSunsetThreshold || 5000));
+  const safeReal = Math.max(0, Math.floor(realUsersCount || 0));
+  const progressPct = Math.min(100, Math.round((safeReal / threshold) * 1000) / 10);
+
+  if (!settings.curatedProfilesEnabled && !settings.curatedThreadsEnabled) {
+    return {
+      realUsersCount: safeReal,
+      threshold,
+      progressPct,
+      sampleVisibilityRatio: 0,
+      sunsetComplete: safeReal >= threshold,
+      stageLabel: 'Sample accounts paused by admin',
+    };
+  }
+
+  if (safeReal >= threshold) {
+    return {
+      realUsersCount: safeReal,
+      threshold,
+      progressPct: 100,
+      sampleVisibilityRatio: 0,
+      sunsetComplete: true,
+      stageLabel: '100% Organic Community (Sample accounts retired)',
+    };
+  }
+
+  const fraction = safeReal / threshold;
+  let ratio = 1;
+  let stageLabel = 'Seeded Launch — Curated sample profiles active';
+
+  if (fraction >= 0.8) {
+    ratio = 0.15;
+    stageLabel = 'Final Taper — 85% sample accounts retired';
+  } else if (fraction >= 0.5) {
+    ratio = 0.4;
+    stageLabel = 'Growth Taper — 60% sample accounts retired';
+  } else if (fraction >= 0.2) {
+    ratio = 0.7;
+    stageLabel = 'Early Traction — 30% sample accounts retired';
+  }
+
+  return {
+    realUsersCount: safeReal,
+    threshold,
+    progressPct,
+    sampleVisibilityRatio: ratio,
+    sunsetComplete: false,
+    stageLabel,
+  };
+}
+
+export function validateSponsorSlot(input: {
+  sponsorName: string;
+  headline: string;
+  description: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  tier: SponsorTier;
+}): { ok: boolean; error?: string } {
+  if (input.sponsorName.trim().length < 2) {
+    return { ok: false, error: 'Sponsor name must be at least 2 characters.' };
+  }
+  if (input.headline.trim().length < 3 || input.headline.trim().length > 120) {
+    return { ok: false, error: 'Headline must be 3 to 120 characters.' };
+  }
+  if (input.description.trim().length < 10 || input.description.trim().length > 320) {
+    return { ok: false, error: 'Description must be 10 to 320 characters.' };
+  }
+  if (input.ctaLabel.trim().length < 2 || input.ctaLabel.trim().length > 40) {
+    return { ok: false, error: 'CTA label must be 2 to 40 characters.' };
+  }
+  if (!isSafeHttpsUrl(input.ctaUrl)) {
+    return { ok: false, error: 'Sponsor link must start with https://.' };
+  }
+  return { ok: true };
+}
+
+export function validatePartnerInquiry(input: {
+  contactName: string;
+  contactEmail: string;
+  plan: PartnerPlan;
+  message: string;
+}): { ok: boolean; error?: string } {
+  if (input.contactName.trim().length < 2) {
+    return { ok: false, error: 'Please enter your name.' };
+  }
+  const email = input.contactEmail.trim();
+  if (!email.includes('@') || !email.includes('.') || email.length < 5) {
+    return { ok: false, error: 'Please enter a valid contact email.' };
+  }
+  if (input.message.trim().length < 5) {
+    return { ok: false, error: 'Add a short note about what you want to build or sponsor.' };
+  }
+  return { ok: true };
+}
+
+export function buildPostShareUrl(postId: string): string {
+  if (typeof window === 'undefined') return `?post=${encodeURIComponent(postId)}`;
+  const url = new URL(window.location.href);
+  url.searchParams.set('post', postId);
+  return url.toString();
+}
+
+export function isVirtualUserId(userId?: string | null): boolean {
+  if (!userId) return false;
+  return userId.startsWith('seed_') || userId.startsWith('web_');
+}
+
+export function synthesizeVirtualMembersFromPosts(
+  posts: FeedPost[],
+  existingMembers: MemberProfile[],
+): MemberProfile[] {
+  const existingIds = new Set(existingMembers.map((m) => m.userId));
+  const synthesized: MemberProfile[] = [];
+  const seen = new Set<string>();
+
+  for (const post of posts) {
+    if (post.source !== 'web') continue;
+    const authorId = post.authorId || '';
+    if (!authorId || existingIds.has(authorId) || seen.has(authorId)) continue;
+    seen.add(authorId);
+
+    const handleBase = (post.originalPoster || post.authorName || 'member')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '')
+      .slice(0, 22);
+    const handle = handleBase.length >= 2 ? handleBase : `member_${synthesized.length + 1}`;
+    const roleLabel = ROLE_LABELS[post.authorRole] || 'Founder';
+    const focus = post.tags[0] || (post.authorRole === 'investor' ? 'Early-stage' : 'Product');
+    const sourceLabel = post.sourceName || 'Community';
+
+    synthesized.push({
+      userId: authorId,
+      visibility: 'public',
+      displayName: post.authorName,
+      handle,
+      role: post.authorRole,
+      headline: post.authorHeadline || `${roleLabel} · ${sourceLabel}`,
+      bio: `Active ${roleLabel.toLowerCase()} participating in Core Joint discussions around ${post.tags.slice(0, 3).join(', ') || 'startups and technology'}.`,
+      focus,
+      seeking:
+        post.authorRole === 'investor'
+          ? 'Early traction teams & clear milestones'
+          : post.authorRole === 'beginner'
+            ? 'Feedback, mentors, and starter projects'
+            : 'Design partners, collaborators, and honest feedback',
+      offering:
+        post.authorRole === 'investor'
+          ? 'Capital, intros, and thesis notes'
+          : post.authorRole === 'beginner'
+            ? 'Curiosity, testing help, and learning logs'
+            : 'Build lessons, product insights, and collaboration',
+      location: 'Global',
+      avatarUrl: post.authorAvatarUrl || '',
+      createdAtMs: post.createdAtMs,
+      updatedAtMs: post.updatedAtMs,
+    });
+  }
+
+  return synthesized;
+}

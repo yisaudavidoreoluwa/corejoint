@@ -181,12 +181,107 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["outputId", "ownerId", "mode", "title", "promptSummary", "resultSummary", "createdAt"]
+    },
+    "ProfileMedia": {
+      "title": "ProfileMedia",
+      "description": "Compressed custom avatar or cover banner uploaded by a member",
+      "type": "object",
+      "properties": {
+        "mediaId": { "type": "string" },
+        "userId": { "type": "string" },
+        "kind": { "type": "string", "enum": ["avatar", "cover"] },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/webp", "image/png"] },
+        "dataUrl": { "type": "string", "maxLength": 420000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mediaId", "userId", "kind", "visibility", "mimeType", "dataUrl", "updatedAt"]
+    },
+    "FileAttachment": {
+      "title": "FileAttachment",
+      "description": "Allow-listed safe document attachment for posts or direct messages",
+      "type": "object",
+      "properties": {
+        "attachmentId": { "type": "string" },
+        "fileName": { "type": "string", "maxLength": 160 },
+        "mimeType": { "type": "string" },
+        "sizeBytes": { "type": "integer" },
+        "dataUrl": { "type": "string", "maxLength": 420000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["attachmentId", "fileName", "mimeType", "sizeBytes", "dataUrl", "createdAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global ecosystem configuration including the 5k real-user auto-sunset threshold",
+      "type": "object",
+      "properties": {
+        "autoSunsetThreshold": { "type": "integer" },
+        "curatedProfilesEnabled": { "type": "boolean" },
+        "curatedThreadsEnabled": { "type": "boolean" },
+        "sponsoredSlotsEnabled": { "type": "boolean" },
+        "maintenanceBanner": { "type": "string", "maxLength": 240 },
+        "updatedByEmail": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "SponsorSlot": {
+      "title": "SponsorSlot",
+      "description": "Transparent sponsor or featured partner card managed by admin",
+      "type": "object",
+      "properties": {
+        "slotId": { "type": "string" },
+        "sponsorName": { "type": "string" },
+        "headline": { "type": "string" },
+        "description": { "type": "string" },
+        "ctaLabel": { "type": "string" },
+        "ctaUrl": { "type": "string" },
+        "tier": { "type": "string", "enum": ["partner", "featured", "pro_spotlight"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "PartnerInquiry": {
+      "title": "PartnerInquiry",
+      "description": "Pro/Syndicate/Sponsor inquiry submitted for Rupal Technologies Limited",
+      "type": "object",
+      "properties": {
+        "inquiryId": { "type": "string" },
+        "userId": { "type": "string" },
+        "contactName": { "type": "string" },
+        "contactEmail": { "type": "string" },
+        "companyName": { "type": "string" },
+        "plan": { "type": "string", "enum": ["founder_studio", "investor_syndicate", "ecosystem_sponsor"] },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["new", "contacted", "active", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable admin moderation and configuration trail",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
     }
   },
   "firestore": {
     "/profiles/{userId}": {
       "schema": { "$ref": "#/entities/Profile" },
       "description": "Public discoverable profiles for investors, founders, and beginners (no PII)."
+    },
+    "/profileMedia/{mediaId}": {
+      "schema": { "$ref": "#/entities/ProfileMedia" },
+      "description": "Custom compressed profile photos and cover banners."
     },
     "/users/{userId}/private/{docId}": {
       "schema": { "$ref": "#/entities/PrivateAccount" },
@@ -199,6 +294,10 @@
     "/postMedia/{mediaId}": {
       "schema": { "$ref": "#/entities/PostMedia" },
       "description": "Immutable compressed image media referenced by public posts."
+    },
+    "/postAttachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/FileAttachment" },
+      "description": "Immutable safe document attachments referenced by public posts."
     },
     "/posts/{postId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/Comment" },
@@ -220,9 +319,29 @@
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Messages belonging to a direct conversation, gated by parent participant check."
     },
+    "/chatAttachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/FileAttachment" },
+      "description": "Direct message document attachments strictly scoped to conversation participants."
+    },
     "/aiOutputs/{outputId}": {
       "schema": { "$ref": "#/entities/AiOutput" },
       "description": "Saved AI Lab creations visible strictly to owner."
+    },
+    "/platformSettings/{docId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform controls and 5k auto-sunset threshold."
+    },
+    "/sponsorSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/SponsorSlot" },
+      "description": "Transparent sponsor/partner placements."
+    },
+    "/partnerInquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/PartnerInquiry" },
+      "description": "Optional Pro/Syndicate/Sponsor requests."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable admin action audit log."
     }
   }
 }

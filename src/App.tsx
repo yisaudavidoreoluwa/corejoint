@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   ArrowUp,
   BarChart3,
+  ExternalLink,
   Flame,
+  Handshake,
   Home,
   LogIn,
   LogOut,
@@ -12,6 +14,7 @@ import {
   RefreshCw,
   Rocket,
   Search,
+  Shield,
   Sparkles,
   UserCheck,
   Users,
@@ -33,43 +36,63 @@ import {
   SEED_POSTS,
 } from './data/seedData';
 import {
+  adminDeletePost,
+  adminUpdateMemberFlags,
+  adminUpdatePostFlags,
   createCloudComment,
   createCloudConnection,
   createCloudPost,
+  createPartnerInquiry,
   deleteCloudAiOutput,
   deleteCloudConnection,
+  deleteSponsorSlot,
   ensureCloudConversation,
   ensureUserProfileAndAccount,
   fetchPostMediaByIds,
+  fetchProfileMediaByUserIds,
   markCloudConversationRead,
   respondCloudConnection,
   saveBookmarksCloud,
   saveCloudAiOutput,
+  savePlatformSettings,
+  saveSponsorSlot,
   sendCloudChatMessage,
+  subscribeAdminAuditLogs,
   subscribeCloudMembers,
   subscribeCloudPosts,
   subscribeConversationMessages,
   subscribeOwnProfile,
+  subscribePartnerInquiries,
+  subscribePlatformSettings,
   subscribePostComments,
   subscribePrivateAccount,
+  subscribeSponsorSlots,
   subscribeUserAiOutputs,
   subscribeUserConnections,
   subscribeUserConversations,
   subscribeUserLikeForPost,
   toggleCloudLike,
   updateCloudProfile,
+  updatePartnerInquiryStatus,
 } from './services/firestoreService';
 import {
+  ADMIN_EMAIL,
   computeCommunityStats,
+  computeEcosystemPresence,
+  DEFAULT_PLATFORM_SETTINGS,
   filterPosts,
   filterPostsByRole,
   getConnectionStateForMember,
   getUnreadMessagesCount,
+  isAdminEmail,
+  isSafeHttpsUrl,
+  isVirtualUserId,
   makeConnectionId,
   makeConversationId,
   makeSafeId,
   rankFeedAlgorithmically,
   ROLE_LABELS,
+  synthesizeVirtualMembersFromPosts,
 } from './utils/platformLogic';
 import { BrandMark } from './components/BrandMark';
 import { Avatar } from './components/Avatar';
@@ -85,24 +108,34 @@ import { AuthPage } from './components/AuthPage';
 import { OnboardingPage } from './components/OnboardingPage';
 import { AnalyticsView } from './components/AnalyticsView';
 import { ProfileView } from './components/ProfileView';
+import { PostDetailView } from './components/PostDetailView';
+import { MonetizationView } from './components/MonetizationView';
+import { AdminView } from './components/AdminView';
 import { QuickComposerCard } from './components/QuickComposerCard';
-import { CommunityPulseCard } from './components/CommunityPulseCard';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { fetchAgentPosts, triggerAgentSync } from './services/aiClient';
+import { fetchAgentPosts, fetchExternalComments, triggerAgentSync } from './services/aiClient';
 import type {
+  AdminAuditLog,
   AiLabMode,
   AiLabRecord,
   AppView,
   ChatConversation,
   ChatMessage,
   ConnectionRecord,
+  ExternalComment,
   FeedPost,
+  FileAttachmentPayload,
+  InquiryStatus,
   MemberProfile,
   OnboardingPreferences,
+  PartnerInquiry,
+  PartnerPlan,
+  PlatformSettings,
   PostCategory,
   PostComment,
   PostReactionState,
+  SponsorSlot,
   UserRole,
 } from './types/platform';
 
@@ -148,7 +181,7 @@ const FEED_TABS: { value: PostCategory | 'all' | 'web'; label: string; shortLabe
   { value: 'build_log', label: 'Builds', shortLabel: 'Builds' },
   { value: 'thesis', label: 'Wealth Joint', shortLabel: 'Wealth' },
   { value: 'question', label: 'Q&A' },
-  { value: 'web', label: 'Ecosystem', shortLabel: 'Pulse' },
+  { value: 'web', label: 'Discover', shortLabel: 'Discover' },
 ];
 
 const ROLE_FILTER_CHIPS: { value: UserRole | 'entrepreneur' | 'all'; label: string }[] = [
@@ -168,7 +201,19 @@ const VIEW_TITLES: Record<AppView, string> = {
   analytics: 'Analytics',
   connections: 'Network',
   profile: 'Profile',
+  'post-detail': 'Post Details',
+  partner: 'Partner & Pro',
+  admin: 'Admin Dashboard',
 };
+
+function stableSeedHash(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) % 1000;
+}
 
 const LOCAL_KEY = 'core_joint_guest_state_v1';
 const WEB_REACTIONS_KEY = 'core_joint_web_reactions_v1';
@@ -246,10 +291,11 @@ function getInitialQueryParam(name: string): string | null {
 
 export default function App() {
   const initialViewParam = getInitialQueryParam('view');
+  const initialPostParam = getInitialQueryParam('post');
 
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
     if (initialViewParam === 'onboarding') return true;
-    if (initialViewParam === 'auth') return false;
+    if (initialViewParam === 'auth' || initialPostParam) return false;
     try {
       return window.localStorage.getItem(ONBOARDING_KEY) !== 'done';
     } catch {
@@ -287,6 +333,7 @@ export default function App() {
   const [profileReadyUid, setProfileReadyUid] = useState<string | null>(null);
 
   const [activeView, setActiveView] = useState<AppView>(() => {
+    if (initialPostParam) return 'post-detail';
     if (
       initialViewParam === 'pitches' ||
       initialViewParam === 'messages' ||
@@ -294,7 +341,9 @@ export default function App() {
       initialViewParam === 'ai-lab' ||
       initialViewParam === 'analytics' ||
       initialViewParam === 'connections' ||
-      initialViewParam === 'profile'
+      initialViewParam === 'profile' ||
+      initialViewParam === 'partner' ||
+      initialViewParam === 'admin'
     ) {
       return initialViewParam;
     }
@@ -302,6 +351,7 @@ export default function App() {
   });
   const [previousView, setPreviousView] = useState<AppView>('feed');
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
+  const [selectedPostId, setSelectedPostId] = useState<string | null>(() => initialPostParam);
 
   const [feedCategory, setFeedCategory] = useState<PostCategory | 'all' | 'web'>('all');
   const [feedRoleFilter, setFeedRoleFilter] = useState<UserRole | 'entrepreneur' | 'all'>('all');
@@ -318,7 +368,19 @@ export default function App() {
   const [posts, setPosts] = useState<FeedPost[]>(SEED_POSTS);
   const [postMediaMap, setPostMediaMap] = useState<Record<string, string>>({});
   const fetchedMediaIdsRef = useRef<Set<string>>(new Set());
+  const [profileMediaMap, setProfileMediaMap] = useState<Record<string, { avatar?: string; cover?: string }>>({});
+  const fetchedProfileMediaIdsRef = useRef<Set<string>>(new Set());
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
+  const [sponsorSlots, setSponsorSlots] = useState<SponsorSlot[]>([]);
+  const [partnerInquiries, setPartnerInquiries] = useState<PartnerInquiry[]>([]);
+  const [adminAuditLogs, setAdminAuditLogs] = useState<AdminAuditLog[]>([]);
   const [webPosts, setWebPosts] = useState<FeedPost[]>([]);
+  const [externalCommentsByPost, setExternalCommentsByPost] = useState<Record<string, ExternalComment[]>>({});
+  const [externalCommentsMeta, setExternalCommentsMeta] = useState<
+    Record<string, { loading: boolean; error: string; syncedAtMs: number | null }>
+  >({});
+  const externalCommentsInFlightRef = useRef<Set<string>>(new Set());
+  const externalCommentsAttemptedRef = useRef<Set<string>>(new Set());
   const [webLikedIds, setWebLikedIds] = useState<string[]>(() => {
     try {
       const raw = window.localStorage.getItem(WEB_REACTIONS_KEY);
@@ -388,7 +450,7 @@ export default function App() {
     }
   }, [webLikedIds, reactions]);
 
-  // Silent automatic 5-second background sync across open platforms (HN, Dev.to, Lobste.rs, GitHub)
+  // Silent automatic 5-second background sync across connected community forums
   useEffect(() => {
     let active = true;
     let inFlight = false;
@@ -602,6 +664,14 @@ export default function App() {
       handleStreamError('messages'),
     );
 
+    const unsubSettings = subscribePlatformSettings((next) => {
+      setPlatformSettings(next);
+    });
+
+    const unsubSponsors = subscribeSponsorSlots((slots) => {
+      setSponsorSlots(slots);
+    });
+
     return () => {
       unsubPosts();
       unsubMembers();
@@ -610,8 +680,28 @@ export default function App() {
       unsubConnections();
       unsubAi();
       unsubConversations();
+      unsubSettings();
+      unsubSponsors();
     };
   }, [authReady, firebaseUser?.uid, profileReadyUid]);
+
+  const isAdmin = Boolean(firebaseUser?.emailVerified && isAdminEmail(firebaseUser.email));
+  const showAdminNav = Boolean(isAdminEmail(firebaseUser?.email));
+
+  // Admin-only real-time streams (enforced server-side by Firestore rules)
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || profileReadyUid !== firebaseUser.uid || !isAdmin) {
+      setPartnerInquiries([]);
+      setAdminAuditLogs([]);
+      return;
+    }
+    const unsubInquiries = subscribePartnerInquiries(setPartnerInquiries);
+    const unsubLogs = subscribeAdminAuditLogs(setAdminAuditLogs);
+    return () => {
+      unsubInquiries();
+      unsubLogs();
+    };
+  }, [authReady, firebaseUser?.uid, profileReadyUid, isAdmin]);
 
   // Real-time messages listener for the active cloud conversation
   useEffect(() => {
@@ -665,6 +755,31 @@ export default function App() {
     };
   }, [posts, postMediaMap]);
 
+  // Batch-load custom profile avatar & cover blobs for members who uploaded them
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid) return;
+    const candidates = [profile, ...members];
+    const missing = candidates
+      .filter(
+        (m) =>
+          !m.userId.startsWith('seed_') &&
+          (m.hasCustomAvatar || m.hasCustomCover) &&
+          !fetchedProfileMediaIdsRef.current.has(m.userId),
+      )
+      .map((m) => m.userId);
+    if (missing.length === 0) return;
+
+    for (const id of missing) fetchedProfileMediaIdsRef.current.add(id);
+    let active = true;
+    fetchProfileMediaByUserIds(missing).then((loaded) => {
+      if (!active || Object.keys(loaded).length === 0) return;
+      setProfileMediaMap((prev) => ({ ...prev, ...loaded }));
+    });
+    return () => {
+      active = false;
+    };
+  }, [authReady, firebaseUser?.uid, profile, members]);
+
   // Real-time comment listeners for expanded cloud posts
   const expandedKey = expandedCloudPostIds.slice().sort().join(',');
   useEffect(() => {
@@ -709,10 +824,68 @@ export default function App() {
     };
   }, [authReady, firebaseUser?.uid, profileReadyUid, cloudPostIdsKey]);
 
-  const allPosts = useMemo<FeedPost[]>(() => {
+  const resolvedProfile = useMemo<MemberProfile>(() => {
+    const custom = profileMediaMap[profile.userId];
+    if (!custom) return profile;
+    return {
+      ...profile,
+      avatarUrl: custom.avatar || profile.avatarUrl,
+      coverUrl: custom.cover || profile.coverUrl,
+    };
+  }, [profile, profileMediaMap]);
+
+  const realUsersCount = useMemo(
+    () => members.filter((m) => !m.userId.startsWith('seed_')).length,
+    [members],
+  );
+
+  const ecosystem = useMemo(
+    () => computeEcosystemPresence(realUsersCount, platformSettings),
+    [realUsersCount, platformSettings],
+  );
+
+  const resolvedAllMembers = useMemo<MemberProfile[]>(() => {
+    return members.map((m) => {
+      const custom = profileMediaMap[m.userId];
+      if (!custom) return m;
+      return {
+        ...m,
+        avatarUrl: custom.avatar || m.avatarUrl,
+        coverUrl: custom.cover || m.coverUrl,
+      };
+    });
+  }, [members, profileMediaMap]);
+
+  const allDiscoverableMembers = useMemo<MemberProfile[]>(() => {
+    const virtualAuthors = synthesizeVirtualMembersFromPosts(webPosts, resolvedAllMembers);
+    return [...resolvedAllMembers, ...virtualAuthors];
+  }, [resolvedAllMembers, webPosts]);
+
+  const visibleMembers = useMemo<MemberProfile[]>(() => {
+    const threshold = Math.round(ecosystem.sampleVisibilityRatio * 1000);
+    return allDiscoverableMembers.filter((m) => {
+      if (m.userId.startsWith('seed_')) {
+        if (!platformSettings.curatedProfilesEnabled || threshold <= 0) return false;
+        if (threshold >= 1000) return true;
+        return stableSeedHash(m.userId) < threshold;
+      }
+      if (m.userId.startsWith('web_')) {
+        if (!platformSettings.curatedProfilesEnabled) return false;
+        return true;
+      }
+      return true;
+    });
+  }, [allDiscoverableMembers, ecosystem.sampleVisibilityRatio, platformSettings.curatedProfilesEnabled]);
+
+  const rawAllPosts = useMemo<FeedPost[]>(() => {
+    const memberAvatarById = new Map<string, string>();
+    for (const m of resolvedAllMembers) {
+      if (m.avatarUrl) memberAvatarById.set(m.userId, m.avatarUrl);
+    }
     const merged = new Map<string, FeedPost>();
     for (const p of posts) {
-      merged.set(p.postId, p);
+      const resolvedAvatar = memberAvatarById.get(p.authorId);
+      merged.set(p.postId, resolvedAvatar ? { ...p, authorAvatarUrl: resolvedAvatar } : p);
     }
     for (const wp of webPosts) {
       if (!merged.has(wp.postId)) {
@@ -726,14 +899,38 @@ export default function App() {
         });
       }
     }
-    // Keep Core Joint member & community posts prioritized ahead of passive web signals
+    // Keep Core Joint member & featured posts prioritized ahead of passive web signals
     return Array.from(merged.values()).sort((a, b) => {
+      const aFeat = a.isFeatured ? 1 : 0;
+      const bFeat = b.isFeatured ? 1 : 0;
+      if (aFeat !== bFeat) return bFeat - aFeat;
       const aIsWeb = a.source === 'web' ? 1 : 0;
       const bIsWeb = b.source === 'web' ? 1 : 0;
       if (aIsWeb !== bIsWeb) return aIsWeb - bIsWeb;
       return b.createdAtMs - a.createdAtMs;
     });
-  }, [posts, webPosts, webLikedIds, commentsByPost]);
+  }, [posts, webPosts, webLikedIds, commentsByPost, resolvedAllMembers]);
+
+  const allPosts = useMemo<FeedPost[]>(() => {
+    const threshold = Math.round(ecosystem.sampleVisibilityRatio * 1000);
+    return rawAllPosts.filter((p) => {
+      if (p.isHidden && !isAdmin) return false;
+      if (p.source !== 'seed') return true;
+      if (!platformSettings.curatedThreadsEnabled || threshold <= 0) return false;
+      if (threshold >= 1000) return true;
+      return stableSeedHash(p.postId) < threshold;
+    });
+  }, [rawAllPosts, ecosystem.sampleVisibilityRatio, platformSettings.curatedThreadsEnabled, isAdmin]);
+
+  const activeSponsorSlot = useMemo<SponsorSlot | null>(() => {
+    if (!platformSettings.sponsoredSlotsEnabled) return null;
+    return sponsorSlots.find((s) => s.active && isSafeHttpsUrl(s.ctaUrl)) || null;
+  }, [platformSettings.sponsoredSlotsEnabled, sponsorSlots]);
+
+  const selectedDetailPost = useMemo<FeedPost | null>(() => {
+    if (!selectedPostId) return null;
+    return rawAllPosts.find((p) => p.postId === selectedPostId) || null;
+  }, [selectedPostId, rawAllPosts]);
 
   const effectiveLikedIds = useMemo(
     () => Array.from(new Set([...likedIds, ...webLikedIds])),
@@ -753,8 +950,8 @@ export default function App() {
   );
 
   const stats = useMemo(
-    () => computeCommunityStats(allPosts, members, connections, profile.userId),
-    [allPosts, members, connections, profile.userId],
+    () => computeCommunityStats(allPosts, visibleMembers, connections, profile.userId),
+    [allPosts, visibleMembers, connections, profile.userId],
   );
 
   const { ranked: rankedFeed, unseenIds } = useMemo(() => {
@@ -869,11 +1066,11 @@ export default function App() {
 
   const suggestedMembers = useMemo(
     () =>
-      members
-        .filter((m) => m.userId !== profile.userId)
-        .filter((m) => getConnectionStateForMember(connections, profile.userId, m.userId).status === 'none')
+      visibleMembers
+        .filter((m) => m.userId !== resolvedProfile.userId)
+        .filter((m) => getConnectionStateForMember(connections, resolvedProfile.userId, m.userId).status === 'none')
         .slice(0, 3),
-    [members, connections, profile.userId],
+    [visibleMembers, connections, resolvedProfile.userId],
   );
 
   const bookmarkedPosts = useMemo(
@@ -882,11 +1079,11 @@ export default function App() {
   );
 
   const viewedProfileMember = useMemo<MemberProfile>(() => {
-    if (!selectedProfileId || selectedProfileId === profile.userId) return profile;
-    const found = members.find((m) => m.userId === selectedProfileId);
+    if (!selectedProfileId || selectedProfileId === resolvedProfile.userId) return resolvedProfile;
+    const found = allDiscoverableMembers.find((m) => m.userId === selectedProfileId);
     if (found) return found;
-    // Synthesize safe display stub from author post data if profile not yet synced
-    const authorPost = allPosts.find((p) => p.authorId === selectedProfileId);
+    // Synthesize safe display stub from author post data
+    const authorPost = rawAllPosts.find((p) => p.authorId === selectedProfileId);
     if (authorPost) {
       return {
         userId: authorPost.authorId,
@@ -895,25 +1092,144 @@ export default function App() {
         handle: authorPost.authorName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18) || 'member',
         role: authorPost.authorRole,
         headline: authorPost.authorHeadline,
-        bio: '',
+        bio: `Active ${ROLE_LABELS[authorPost.authorRole].toLowerCase()} on Core Joint.`,
         focus: authorPost.tags[0] || 'Technology',
-        seeking: '',
-        offering: '',
-        location: '',
+        seeking: 'Collaborators and feedback',
+        offering: 'Insights and discussion',
+        location: 'Global',
         avatarUrl: authorPost.authorAvatarUrl,
         createdAtMs: authorPost.createdAtMs,
         updatedAtMs: authorPost.updatedAtMs,
       };
     }
-    return profile;
-  }, [selectedProfileId, profile, members, allPosts]);
+    // Synthesize safe profile stub if clicking a synced commenter handle
+    if (selectedProfileId.startsWith('web_comment_')) {
+      const targetHandle = selectedProfileId.replace('web_comment_', '');
+      for (const [postId, extList] of Object.entries(externalCommentsByPost)) {
+        const match = extList.find((c) => {
+          const h = c.authorName.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 22) || 'member';
+          return h === targetHandle;
+        });
+        if (match) {
+          const parentPost = rawAllPosts.find((p) => p.postId === postId);
+          return {
+            userId: selectedProfileId,
+            visibility: 'public',
+            displayName: match.authorName,
+            handle: targetHandle,
+            role: 'founder',
+            headline: `Community Contributor · ${match.sourceName || parentPost?.sourceName || 'Core Joint'}`,
+            bio: `Participated in "${parentPost?.title || 'a community discussion'}" on Core Joint.`,
+            focus: parentPost?.tags[0] || 'Startups',
+            seeking: 'Constructive feedback & peers',
+            offering: 'Community insights',
+            location: 'Global',
+            avatarUrl: '',
+            createdAtMs: match.createdAtMs,
+            updatedAtMs: match.createdAtMs,
+          };
+        }
+      }
+    }
+    return resolvedProfile;
+  }, [selectedProfileId, resolvedProfile, allDiscoverableMembers, rawAllPosts, externalCommentsByPost]);
+
+  const loadExternalCommentsForPost = useCallback(async (post: FeedPost, silent = false) => {
+    if (post.source !== 'web' || !post.sourceUrl || !isSafeHttpsUrl(post.sourceUrl)) return;
+    if (externalCommentsInFlightRef.current.has(post.postId)) return;
+    externalCommentsInFlightRef.current.add(post.postId);
+
+    if (!silent) {
+      setExternalCommentsMeta((prev) => ({
+        ...prev,
+        [post.postId]: {
+          loading: true,
+          error: '',
+          syncedAtMs: prev[post.postId]?.syncedAtMs ?? null,
+        },
+      }));
+    }
+
+    try {
+      const res = await fetchExternalComments(post.sourceUrl, post.sourceName || '');
+      setExternalCommentsByPost((prev) => ({
+        ...prev,
+        [post.postId]: res.comments || [],
+      }));
+      setExternalCommentsMeta((prev) => ({
+        ...prev,
+        [post.postId]: {
+          loading: false,
+          error: '',
+          syncedAtMs: res.syncedAtMs || Date.now(),
+        },
+      }));
+    } catch (err) {
+      setExternalCommentsMeta((prev) => ({
+        ...prev,
+        [post.postId]: {
+          loading: false,
+          error: err instanceof Error ? err.message : 'Unable to sync replies right now.',
+          syncedAtMs: prev[post.postId]?.syncedAtMs ?? null,
+        },
+      }));
+    } finally {
+      externalCommentsInFlightRef.current.delete(post.postId);
+    }
+  }, []);
+
+  // Pre-sync replies in the background for visible synced posts (once per post) so comment counts & threads stay live
+  useEffect(() => {
+    if (activeView !== 'feed' && activeView !== 'pitches') return;
+    const targets = visibleFeed
+      .filter((p) => p.source === 'web' && isSafeHttpsUrl(p.sourceUrl))
+      .filter((p) => !externalCommentsAttemptedRef.current.has(p.postId))
+      .slice(0, 6);
+    if (targets.length === 0) return;
+    targets.forEach((post) => {
+      externalCommentsAttemptedRef.current.add(post.postId);
+      void loadExternalCommentsForPost(post, true);
+    });
+  }, [activeView, visibleFeed, loadExternalCommentsForPost]);
+
+  const navigateView = (nextView: AppView) => {
+    if (activeView === 'post-detail' && nextView !== 'post-detail') {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('post');
+        window.history.replaceState({}, '', url.pathname + url.search);
+      } catch {
+        // ignore URL mutation errors
+      }
+    }
+    setActiveView(nextView);
+  };
 
   const handleOpenProfile = (userId: string) => {
     if (activeView !== 'profile') {
       setPreviousView(activeView);
     }
     setSelectedProfileId(userId);
-    setActiveView('profile');
+    navigateView('profile');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenPostDetail = (post: FeedPost) => {
+    if (activeView !== 'post-detail') {
+      setPreviousView(activeView);
+    }
+    setSelectedPostId(post.postId);
+    if (firebaseUser && post.source === 'cloud') {
+      setExpandedCloudPostIds((prev) => (prev.includes(post.postId) ? prev : [...prev, post.postId]));
+    }
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('post', post.postId);
+      window.history.replaceState({}, '', url.pathname + url.search);
+    } catch {
+      // ignore URL mutation errors
+    }
+    setActiveView('post-detail');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -981,6 +1297,12 @@ export default function App() {
     setExpandedCloudPostIds([]);
     setCloudConversations([]);
     setActiveConversationId(null);
+    setPartnerInquiries([]);
+    setAdminAuditLogs([]);
+    setSponsorSlots([]);
+    setPlatformSettings(DEFAULT_PLATFORM_SETTINGS);
+    setProfileMediaMap({});
+    fetchedProfileMediaIdsRef.current.clear();
     setProfile(GUEST_PROFILE);
     setFeedBaselineMs(readSavedCursor(GUEST_PROFILE.userId));
     setPosts(SEED_POSTS);
@@ -991,7 +1313,8 @@ export default function App() {
     setLikedIds([]);
     setBookmarkedIds([]);
     setSelectedProfileId(null);
-    setActiveView('feed');
+    setSelectedPostId(null);
+    navigateView('feed');
     showNotice('Signed out. Viewing guest preview.');
   };
 
@@ -1008,7 +1331,7 @@ export default function App() {
 
   const handlePublishPost = async (payload: PublishPostPayload) => {
     if (firebaseUser) {
-      const created = await createCloudPost(profile, payload);
+      const created = await createCloudPost(resolvedProfile, payload);
       if (payload.mediaBlobDataUrl) {
         setPostMediaMap((prev) => ({ ...prev, [created.postId]: payload.mediaBlobDataUrl! }));
       }
@@ -1019,14 +1342,15 @@ export default function App() {
     } else {
       const now = Date.now();
       const mediaSrc = payload.mediaBlobDataUrl || payload.mediaUrl || payload.imageUrl;
+      const att = payload.attachment;
       const localPost: FeedPost = {
         postId: makeSafeId('local'),
         visibility: 'public',
-        authorId: profile.userId,
-        authorName: profile.displayName,
-        authorRole: profile.role,
-        authorHeadline: profile.headline,
-        authorAvatarUrl: profile.avatarUrl,
+        authorId: resolvedProfile.userId,
+        authorName: resolvedProfile.displayName,
+        authorRole: resolvedProfile.role,
+        authorHeadline: resolvedProfile.headline,
+        authorAvatarUrl: resolvedProfile.avatarUrl,
         category: payload.category,
         title: payload.title,
         body: payload.body,
@@ -1039,6 +1363,11 @@ export default function App() {
         mediaUrl: mediaSrc,
         mediaType: payload.mediaType,
         hasMediaBlob: Boolean(payload.mediaBlobDataUrl),
+        hasAttachment: Boolean(att),
+        attachmentName: att?.fileName,
+        attachmentMimeType: att?.mimeType,
+        attachmentSizeBytes: att?.sizeBytes,
+        localAttachmentUrl: att?.dataUrl,
         likesCount: 0,
         commentsCount: 0,
         createdAtMs: now,
@@ -1048,7 +1377,7 @@ export default function App() {
       setPosts((prev) => [localPost, ...prev]);
       showNotice('Posted locally. Sign in to share with the cloud network.');
     }
-    setActiveView('feed');
+    navigateView('feed');
     setFeedCategory('all');
     setFeedRoleFilter('all');
   };
@@ -1203,8 +1532,8 @@ export default function App() {
     const existing = getConnectionStateForMember(connections, profile.userId, target.userId);
     if (existing.status !== 'none') return;
 
-    const isSeedTarget = target.userId.startsWith('seed_');
-    if (firebaseUser && !isSeedTarget) {
+    const isVirtualTarget = isVirtualUserId(target.userId);
+    if (firebaseUser && !isVirtualTarget) {
       try {
         const created = await createCloudConnection(profile, target, note);
         setConnections((prev) =>
@@ -1236,15 +1565,35 @@ export default function App() {
   };
 
   const handleConnectFromPost = async (post: FeedPost) => {
-    const member = members.find((m) => m.userId === post.authorId);
+    const member = allDiscoverableMembers.find((m) => m.userId === post.authorId);
     if (member) {
       await handleSendConnection(member, `Loved your post "${post.title.slice(0, 60)}" on Core Joint.`);
+      return;
     }
+    await handleSendConnection(
+      {
+        userId: post.authorId,
+        visibility: 'public',
+        displayName: post.authorName,
+        handle: post.authorName.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20) || 'member',
+        role: post.authorRole,
+        headline: post.authorHeadline,
+        bio: '',
+        focus: post.tags[0] || 'Technology',
+        seeking: '',
+        offering: '',
+        location: 'Global',
+        avatarUrl: post.authorAvatarUrl,
+        createdAtMs: post.createdAtMs,
+        updatedAtMs: post.updatedAtMs,
+      },
+      `Loved your post "${post.title.slice(0, 60)}" on Core Joint.`,
+    );
   };
 
   const handleRespondConnection = async (connectionId: string, status: 'accepted' | 'declined') => {
-    const isSeed = connectionId.includes('seed_');
-    if (firebaseUser && !isSeed) {
+    const isVirtual = connectionId.includes('seed_') || connectionId.includes('web_');
+    if (firebaseUser && !isVirtual) {
       try {
         await respondCloudConnection(connectionId, status);
       } catch (err) {
@@ -1259,8 +1608,8 @@ export default function App() {
   };
 
   const handleRemoveConnection = async (connectionId: string) => {
-    const isSeed = connectionId.includes('seed_');
-    if (firebaseUser && !isSeed) {
+    const isVirtual = connectionId.includes('seed_') || connectionId.includes('web_');
+    if (firebaseUser && !isVirtual) {
       try {
         await deleteCloudConnection(connectionId);
       } catch (err) {
@@ -1271,9 +1620,23 @@ export default function App() {
     setConnections((prev) => prev.filter((c) => c.connectionId !== connectionId));
   };
 
-  const handleSaveProfile = async (updated: MemberProfile) => {
+  const handleSaveProfile = async (
+    updated: MemberProfile,
+    mediaOptions?: { avatarBlobDataUrl?: string | null; coverBlobDataUrl?: string | null },
+  ) => {
     if (firebaseUser) {
-      await updateCloudProfile(updated);
+      await updateCloudProfile(updated, mediaOptions);
+    }
+    if (mediaOptions) {
+      setProfileMediaMap((prev) => {
+        const current = prev[updated.userId] || {};
+        const nextEntry = { ...current };
+        if (mediaOptions.avatarBlobDataUrl) nextEntry.avatar = mediaOptions.avatarBlobDataUrl;
+        else if (mediaOptions.avatarBlobDataUrl === null) delete nextEntry.avatar;
+        if (mediaOptions.coverBlobDataUrl) nextEntry.cover = mediaOptions.coverBlobDataUrl;
+        else if (mediaOptions.coverBlobDataUrl === null) delete nextEntry.cover;
+        return { ...prev, [updated.userId]: nextEntry };
+      });
     }
     setProfile(updated);
     setMembers((prev) => {
@@ -1324,8 +1687,8 @@ export default function App() {
   // Direct Messaging handlers
   const handleStartConversation = async (target: MemberProfile) => {
     if (target.userId === profile.userId) return;
-    const isSeedTarget = target.userId.startsWith('seed_');
-    if (firebaseUser && !isSeedTarget) {
+    const isVirtualTarget = isVirtualUserId(target.userId);
+    if (firebaseUser && !isVirtualTarget) {
       try {
         const convo = await ensureCloudConversation(profile, target);
         setCloudConversations((prev) =>
@@ -1369,14 +1732,14 @@ export default function App() {
     }
     setActiveConversationId(conversationId);
     setActiveView('messages');
-    if (firebaseUser && isSeedTarget) {
+    if (firebaseUser && isVirtualTarget) {
       showNotice('Started locally. Real-time cloud chat connects registered members.');
     }
   };
 
   const handleMessageFromPost = async (post: FeedPost) => {
-    if (post.authorId === profile.userId || post.source === 'web') return;
-    const found = members.find((m) => m.userId === post.authorId);
+    if (post.authorId === profile.userId) return;
+    const found = allDiscoverableMembers.find((m) => m.userId === post.authorId);
     if (found) {
       await handleStartConversation(found);
       return;
@@ -1400,7 +1763,7 @@ export default function App() {
   };
 
   const handleMessageUserId = async (userId: string) => {
-    const found = members.find((m) => m.userId === userId);
+    const found = allDiscoverableMembers.find((m) => m.userId === userId);
     if (found) {
       await handleStartConversation(found);
       return;
@@ -1431,10 +1794,11 @@ export default function App() {
     convo: ChatConversation,
     body: string,
     mediaUrl: string,
+    attachment?: FileAttachmentPayload | null,
   ) => {
     const isCloudConvo = cloudConversations.some((c) => c.conversationId === convo.conversationId);
     if (firebaseUser && isCloudConvo) {
-      const sent = await sendCloudChatMessage(convo, profile, body, mediaUrl);
+      const sent = await sendCloudChatMessage(convo, resolvedProfile, body, mediaUrl, attachment);
       setChatMessagesByConv((prev) => {
         const list = prev[convo.conversationId] || [];
         if (list.some((m) => m.messageId === sent.messageId)) return prev;
@@ -1447,12 +1811,16 @@ export default function App() {
     const localMsg: ChatMessage = {
       messageId: makeSafeId('msg'),
       conversationId: convo.conversationId,
-      senderId: profile.userId,
-      senderName: profile.displayName,
-      senderRole: profile.role,
+      senderId: resolvedProfile.userId,
+      senderName: resolvedProfile.displayName,
+      senderRole: resolvedProfile.role,
       body,
       mediaUrl,
-      mediaType: mediaUrl ? 'image' : '',
+      mediaType: attachment ? 'file' : mediaUrl ? 'image' : '',
+      attachmentName: attachment?.fileName,
+      attachmentMimeType: attachment?.mimeType,
+      attachmentSizeBytes: attachment?.sizeBytes,
+      localAttachmentUrl: attachment?.dataUrl,
       createdAtMs: now,
     };
     setChatMessagesByConv((prev) => ({
@@ -1464,14 +1832,73 @@ export default function App() {
         c.conversationId === convo.conversationId
           ? {
               ...c,
-              lastMessageText: body || 'Shared an image',
-              lastMessageSenderId: profile.userId,
+              lastMessageText: body || (attachment ? `Sent file: ${attachment.fileName}` : 'Shared an image'),
+              lastMessageSenderId: resolvedProfile.userId,
               lastMessageAtMs: now,
               updatedAtMs: now,
             }
           : c,
       ),
     );
+  };
+
+  // Monetization & Admin handlers
+  const handleSubmitPartnerInquiry = async (payload: {
+    contactName: string;
+    contactEmail: string;
+    companyName: string;
+    plan: PartnerPlan;
+    message: string;
+  }) => {
+    if (!firebaseUser) return;
+    await createPartnerInquiry(firebaseUser.uid, payload);
+    showNotice('Request sent to Rupal Technologies Limited.');
+  };
+
+  const handleAdminSaveSettings = async (next: PlatformSettings) => {
+    await savePlatformSettings(next, firebaseUser?.email || ADMIN_EMAIL);
+    setPlatformSettings(next);
+    showNotice('Platform settings saved.');
+  };
+
+  const handleAdminSaveSponsor = async (
+    slot: Omit<SponsorSlot, 'slotId' | 'createdAtMs' | 'updatedAtMs'> & { slotId?: string },
+  ) => {
+    await saveSponsorSlot(slot, firebaseUser?.email || ADMIN_EMAIL);
+    showNotice('Sponsor slot saved.');
+  };
+
+  const handleAdminDeleteSponsor = async (slotId: string, sponsorName: string) => {
+    await deleteSponsorSlot(slotId, sponsorName, firebaseUser?.email || ADMIN_EMAIL);
+    showNotice('Sponsor slot removed.');
+  };
+
+  const handleAdminUpdateInquiryStatus = async (inquiryId: string, status: InquiryStatus) => {
+    await updatePartnerInquiryStatus(inquiryId, status, firebaseUser?.email || ADMIN_EMAIL);
+    showNotice(`Inquiry marked ${status}.`);
+  };
+
+  const handleAdminUpdatePostFlags = async (
+    postId: string,
+    flags: { isFeatured?: boolean; isHidden?: boolean },
+  ) => {
+    await adminUpdatePostFlags(postId, flags, firebaseUser?.email || ADMIN_EMAIL);
+    showNotice('Post moderation updated.');
+  };
+
+  const handleAdminDeletePost = async (postId: string, title: string) => {
+    await adminDeletePost(postId, title, firebaseUser?.email || ADMIN_EMAIL);
+    setPosts((prev) => prev.filter((p) => p.postId !== postId));
+    showNotice('Post deleted.');
+  };
+
+  const handleAdminUpdateMemberFlags = async (
+    userId: string,
+    displayName: string,
+    flags: { role?: UserRole; isVerifiedMember?: boolean; isSuspended?: boolean },
+  ) => {
+    await adminUpdateMemberFlags(userId, displayName, flags, firebaseUser?.email || ADMIN_EMAIL);
+    showNotice(`Updated ${displayName}.`);
   };
 
   // Onboarding Page (shown on first visit or via ?view=onboarding / Profile)
@@ -1523,7 +1950,7 @@ export default function App() {
           <div className="h-14 px-2 flex items-center">
             <button
               type="button"
-              onClick={() => setActiveView('feed')}
+              onClick={() => navigateView('feed')}
               className="cursor-pointer focus-visible:outline-white text-left"
               aria-label="Go to Core Joint Feed"
             >
@@ -1539,7 +1966,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveView(item.id)}
+                  onClick={() => navigateView(item.id)}
                   aria-current={isActive ? 'page' : undefined}
                   className={`w-full flex items-center justify-between px-4 py-2.5 rounded-2xl text-sm font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     isActive
@@ -1564,25 +1991,53 @@ export default function App() {
                 </button>
               );
             })}
+            {showAdminNav && (
+              <button
+                type="button"
+                onClick={() => navigateView('admin')}
+                aria-current={activeView === 'admin' ? 'page' : undefined}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-2xl text-sm font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeView === 'admin'
+                    ? 'bg-[#B3001B] text-white shadow-rupal-crimson'
+                    : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Shield className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Admin Dashboard</span>
+              </button>
+            )}
           </nav>
         </div>
 
-        <div className="space-y-2.5 pt-3">
+        <div className="space-y-2 pt-3">
           <button
             type="button"
-            onClick={() => handleOpenProfile(profile.userId)}
+            onClick={() => navigateView('partner')}
+            className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
+              activeView === 'partner'
+                ? 'bg-[#B3001B] text-white'
+                : 'text-zinc-300 bg-white/6 hover:bg-white/12 hover:text-white'
+            }`}
+          >
+            <Handshake className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Partner & Pro</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleOpenProfile(resolvedProfile.userId)}
             className="w-full flex items-center gap-3 p-2.5 rounded-2xl bg-white/8 hover:bg-white/12 transition-colors text-left cursor-pointer"
           >
             <Avatar
-              name={profile.displayName}
-              src={profile.avatarUrl}
-              role={profile.role}
+              name={resolvedProfile.displayName}
+              src={resolvedProfile.avatarUrl}
+              role={resolvedProfile.role}
               size="md"
             />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-white truncate">{profile.displayName}</p>
+              <p className="text-sm font-semibold text-white truncate">{resolvedProfile.displayName}</p>
               <p className="text-xs text-zinc-400 truncate">
-                {ROLE_LABELS[profile.role]}
+                {ROLE_LABELS[resolvedProfile.role]}
                 {firebaseUser ? ' · Synced' : ' · Guest'}
               </p>
             </div>
@@ -1656,9 +2111,24 @@ export default function App() {
               )}
             </div>
 
+            {showAdminNav && (
+              <button
+                type="button"
+                onClick={() => navigateView('admin')}
+                aria-label="Open admin dashboard"
+                className={`lg:hidden p-2 rounded-xl shrink-0 cursor-pointer transition-colors ${
+                  activeView === 'admin'
+                    ? 'bg-[#B3001B] text-white'
+                    : 'bg-[#F5F5F7] text-[#0B0B0B]'
+                }`}
+              >
+                <Shield className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setActiveView('analytics')}
+              onClick={() => navigateView('analytics')}
               aria-label="Open analytics"
               className={`lg:hidden p-2 rounded-xl shrink-0 cursor-pointer transition-colors ${
                 activeView === 'analytics'
@@ -1671,14 +2141,14 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => handleOpenProfile(profile.userId)}
+              onClick={() => handleOpenProfile(resolvedProfile.userId)}
               aria-label="Open my profile"
               className="lg:hidden rounded-full shrink-0 cursor-pointer"
             >
               <Avatar
-                name={profile.displayName}
-                src={profile.avatarUrl}
-                role={profile.role}
+                name={resolvedProfile.displayName}
+                src={resolvedProfile.avatarUrl}
+                role={resolvedProfile.role}
                 size="sm"
               />
             </button>
@@ -1712,13 +2182,19 @@ export default function App() {
 
         {/* Main Workspace — balanced 12px side margin on mobile */}
         <main className="flex-1 w-full max-w-[1200px] mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 lg:mt-3 pb-20 lg:pb-12">
+          {platformSettings.maintenanceBanner && (
+            <div className="mb-4 px-4 py-3 rounded-2xl bg-[#0B0B0B] text-white text-xs font-medium shadow-rupal-sm flex items-center justify-between gap-2">
+              <span>{platformSettings.maintenanceBanner}</span>
+            </div>
+          )}
+
           {activeView === 'feed' && (
             <div className="grid xl:grid-cols-12 gap-3 sm:gap-7 items-start">
               {/* Primary Community Stream */}
               <div className="xl:col-span-8 min-w-0 space-y-3 sm:space-y-5">
                 {/* Inline Quick Composer for instant builder, founder & investor participation */}
                 <QuickComposerCard
-                  profile={profile}
+                  profile={resolvedProfile}
                   onQuickPost={handleQuickPost}
                   onOpenFullComposer={(cat, opts) =>
                     handleOpenComposer(cat, null, { initialMediaTab: opts?.initialMediaTab ?? 'none' })
@@ -1790,30 +2266,16 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Mobile Weekly Check-in Poll right inside the interactive stream */}
-                <div className="xl:hidden">
-                  <CommunityPulseCard
-                    onPromptPost={(body) =>
-                      handleOpenComposer('build_log', {
-                        title: 'My weekly builder focus',
-                        body,
-                        category: 'build_log',
-                        tags: 'Weekly Goal, Collab',
-                      })
-                    }
-                  />
-                </div>
-
                 {rankedFeed.length === 0 ? (
                   <div className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm py-14 px-4 sm:px-6 text-center space-y-3">
                     <p className="font-display font-bold text-[#0B0B0B]">
                       {feedCategory === 'web'
-                        ? 'Ecosystem pulse is updating silently'
+                        ? 'Community threads are updating automatically'
                         : 'Nothing matches this filter'}
                     </p>
                     <p className="text-sm text-zinc-500">
                       {feedCategory === 'web'
-                        ? 'Founder launches, investor threads, and builder signals appear here automatically in the background.'
+                        ? 'Founder launches, investor discussions, and builder posts appear here automatically.'
                         : 'Reset filters or share the first update with Core Joint.'}
                     </p>
                     <button
@@ -1859,8 +2321,12 @@ export default function App() {
                           onCollapseComments={handleCollapseComments}
                           onRoastPitch={(target) => setRoastTarget(target)}
                           onConnectAuthor={handleConnectFromPost}
-                          onMessageAuthor={post.source === 'web' ? undefined : handleMessageFromPost}
-                          onOpenProfile={post.source === 'web' ? undefined : handleOpenProfile}
+                          onMessageAuthor={handleMessageFromPost}
+                          onOpenProfile={handleOpenProfile}
+                          onOpenDetail={handleOpenPostDetail}
+                          externalComments={externalCommentsByPost[post.postId] || []}
+                          externalCommentsLoading={Boolean(externalCommentsMeta[post.postId]?.loading)}
+                          onSyncExternalComments={(target) => void loadExternalCommentsForPost(target, false)}
                         />
                       );
                     })}
@@ -1882,7 +2348,7 @@ export default function App() {
                       ) : (
                         <div className="bg-white rounded-2xl shadow-rupal-xs px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
                           <p className="text-xs font-medium text-zinc-500">
-                            Showing all {rankedFeed.length} posts · New signals sync automatically
+                            Showing all {rankedFeed.length} posts · Community updates live
                           </p>
                           <button
                             type="button"
@@ -1905,16 +2371,6 @@ export default function App() {
 
               {/* Right Elevated Community Rail */}
               <aside className="hidden xl:block xl:col-span-4 space-y-5 sticky top-24">
-                <CommunityPulseCard
-                  onPromptPost={(body) =>
-                    handleOpenComposer('build_log', {
-                      title: 'My weekly builder focus',
-                      body,
-                      category: 'build_log',
-                      tags: 'Weekly Goal, Collab',
-                    })
-                  }
-                />
                 {featuredPitch && (
                   <section className="bg-[#0B0B0B] text-white rounded-3xl shadow-rupal-dark p-6 space-y-4">
                     <p className="text-xs font-semibold text-[#FF6B7F]">Featured Pitch</p>
@@ -2050,6 +2506,38 @@ export default function App() {
                     </div>
                   </section>
                 )}
+
+                {activeSponsorSlot && (
+                  <section className="bg-white rounded-3xl shadow-rupal-sm p-5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-zinc-400">
+                        Sponsored · Partner
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => navigateView('partner')}
+                        className="text-[11px] font-medium text-zinc-400 hover:text-[#B3001B] cursor-pointer"
+                      >
+                        Sponsor info
+                      </button>
+                    </div>
+                    <p className="font-display font-bold text-sm text-[#0B0B0B]">
+                      {activeSponsorSlot.headline}
+                    </p>
+                    <p className="text-xs text-zinc-600 leading-relaxed">
+                      {activeSponsorSlot.description}
+                    </p>
+                    <a
+                      href={activeSponsorSlot.ctaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B3001B] hover:underline pt-1"
+                    >
+                      <span>{activeSponsorSlot.ctaLabel} — {activeSponsorSlot.sponsorName}</span>
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                  </section>
+                )}
               </aside>
             </div>
           )}
@@ -2060,8 +2548,8 @@ export default function App() {
               likedIds={effectiveLikedIds}
               bookmarkedIds={bookmarkedIds}
               commentsByPost={commentsByPost}
-              currentUserId={profile.userId}
-              currentUserRole={profile.role}
+              currentUserId={resolvedProfile.userId}
+              currentUserRole={resolvedProfile.role}
               searchQuery={searchQuery}
               onNewPitch={() => handleOpenComposer('pitch')}
               onToggleLike={handleToggleLike}
@@ -2071,13 +2559,19 @@ export default function App() {
               onCollapseComments={handleCollapseComments}
               onRoastPitch={(target) => setRoastTarget(target)}
               onOpenProfile={handleOpenProfile}
+              onOpenDetail={handleOpenPostDetail}
+              externalCommentsByPost={externalCommentsByPost}
+              externalCommentsLoadingMap={Object.fromEntries(
+                Object.entries(externalCommentsMeta).map(([id, meta]) => [id, meta.loading]),
+              )}
+              onSyncExternalComments={(target) => void loadExternalCommentsForPost(target, false)}
             />
           )}
 
           {activeView === 'messages' && (
             <MessagesView
-              currentUser={profile}
-              members={members}
+              currentUser={resolvedProfile}
+              members={visibleMembers}
               conversations={allConversations}
               activeConversationId={activeConversationId}
               messages={activeConversationId ? chatMessagesByConv[activeConversationId] || [] : []}
@@ -2092,9 +2586,9 @@ export default function App() {
 
           {activeView === 'people' && (
             <PeopleView
-              members={members}
+              members={visibleMembers}
               connections={connections}
-              currentUserId={profile.userId}
+              currentUserId={resolvedProfile.userId}
               searchQuery={searchQuery}
               onSendConnection={handleSendConnection}
               onRespondConnection={handleRespondConnection}
@@ -2115,30 +2609,32 @@ export default function App() {
           {activeView === 'analytics' && (
             <AnalyticsView
               posts={allPosts}
-              members={members}
+              members={visibleMembers}
               connections={connections}
               aiHistory={aiHistory}
               commentsByPost={commentsByPost}
-              currentUserId={profile.userId}
+              currentUserId={resolvedProfile.userId}
               isSignedIn={Boolean(firebaseUser)}
               onRoastPitch={(target) => setRoastTarget(target)}
               onOpenAuth={handleOpenAuthPage}
-              onOpenFeed={() => setActiveView('feed')}
+              onOpenFeed={() => navigateView('feed')}
               onOpenProfile={handleOpenProfile}
             />
           )}
 
           {activeView === 'connections' && (
             <ConnectionsView
-              profile={profile}
+              profile={resolvedProfile}
               connections={connections}
               bookmarkedPosts={bookmarkedPosts}
+              discoverMembers={visibleMembers}
               isSignedIn={Boolean(firebaseUser)}
               onSaveProfile={handleSaveProfile}
+              onSendConnection={handleSendConnection}
               onRespondConnection={handleRespondConnection}
               onRemoveConnection={handleRemoveConnection}
               onMessageUserId={handleMessageUserId}
-              onOpenPitch={() => setActiveView('pitches')}
+              onOpenPitch={() => navigateView('pitches')}
               onSignIn={handleOpenAuthPage}
               onOpenProfile={handleOpenProfile}
             />
@@ -2147,14 +2643,14 @@ export default function App() {
           {activeView === 'profile' && (
             <ProfileView
               member={viewedProfileMember}
-              currentUser={profile}
+              currentUser={resolvedProfile}
               allPosts={allPosts}
               connections={connections}
               likedIds={effectiveLikedIds}
               bookmarkedIds={bookmarkedIds}
               commentsByPost={commentsByPost}
               isSignedIn={Boolean(firebaseUser)}
-              onBack={() => setActiveView(previousView === 'profile' ? 'feed' : previousView)}
+              onBack={() => navigateView(previousView === 'profile' ? 'feed' : previousView)}
               onSaveProfile={handleSaveProfile}
               onSendConnection={handleSendConnection}
               onRespondConnection={handleRespondConnection}
@@ -2167,6 +2663,102 @@ export default function App() {
               onOpenAuth={handleOpenAuthPage}
               onOpenOnboarding={() => setShowOnboarding(true)}
               onMessageMember={handleStartConversation}
+              onOpenDetail={handleOpenPostDetail}
+              externalCommentsByPost={externalCommentsByPost}
+              externalCommentsLoadingMap={Object.fromEntries(
+                Object.entries(externalCommentsMeta).map(([id, meta]) => [id, meta.loading]),
+              )}
+              onSyncExternalComments={(target) => void loadExternalCommentsForPost(target, false)}
+            />
+          )}
+
+          {activeView === 'post-detail' && selectedDetailPost && (
+            <PostDetailView
+              post={selectedDetailPost}
+              allPosts={allPosts}
+              comments={commentsByPost[selectedDetailPost.postId] || []}
+              isLiked={effectiveLikedIds.includes(selectedDetailPost.postId)}
+              isBacked={reactions.backedIds.includes(selectedDetailPost.postId)}
+              isCollabing={reactions.collabIds.includes(selectedDetailPost.postId)}
+              isBookmarked={bookmarkedIds.includes(selectedDetailPost.postId)}
+              currentUserId={resolvedProfile.userId}
+              currentUserRole={resolvedProfile.role}
+              connectionStatus={
+                getConnectionStateForMember(
+                  connections,
+                  resolvedProfile.userId,
+                  selectedDetailPost.authorId,
+                ).status
+              }
+              resolvedMediaBlobUrl={postMediaMap[selectedDetailPost.postId]}
+              externalComments={externalCommentsByPost[selectedDetailPost.postId] || []}
+              externalCommentsLoading={Boolean(externalCommentsMeta[selectedDetailPost.postId]?.loading)}
+              externalCommentsSyncedAtMs={externalCommentsMeta[selectedDetailPost.postId]?.syncedAtMs ?? null}
+              externalCommentsError={externalCommentsMeta[selectedDetailPost.postId]?.error || ''}
+              onRefreshExternalComments={(target) => void loadExternalCommentsForPost(target, false)}
+              onBack={() => navigateView(previousView === 'post-detail' ? 'feed' : previousView)}
+              onSelectPost={handleOpenPostDetail}
+              onToggleLike={handleToggleLike}
+              onToggleBack={handleToggleBack}
+              onToggleCollab={handleToggleCollab}
+              onToggleBookmark={handleToggleBookmark}
+              onAddComment={handleAddComment}
+              onRoastPitch={(target) => setRoastTarget(target)}
+              onConnectAuthor={handleConnectFromPost}
+              onMessageAuthor={handleMessageFromPost}
+              onOpenProfile={handleOpenProfile}
+              onToast={(msg, tone) => showNotice(msg, tone === 'crimson' ? 'error' : 'default')}
+            />
+          )}
+
+          {activeView === 'post-detail' && !selectedDetailPost && (
+            <div className="bg-white rounded-3xl shadow-rupal-sm p-10 text-center space-y-3">
+              <p className="font-display font-bold text-lg text-[#0B0B0B]">Post not found</p>
+              <p className="text-sm text-zinc-500">
+                This post may still be syncing or may have been removed.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigateView('feed')}
+                className="px-5 py-2.5 rounded-xl bg-[#0B0B0B] text-white text-xs font-semibold hover:bg-[#B3001B] cursor-pointer"
+              >
+                Back to Feed
+              </button>
+            </div>
+          )}
+
+          {activeView === 'partner' && (
+            <MonetizationView
+              currentUser={resolvedProfile}
+              userEmail={firebaseUser?.email || ''}
+              isSignedIn={Boolean(firebaseUser)}
+              onSubmitInquiry={handleSubmitPartnerInquiry}
+              onOpenAuth={handleOpenAuthPage}
+            />
+          )}
+
+          {activeView === 'admin' && (
+            <AdminView
+              isAdmin={isAdmin}
+              adminEmail={firebaseUser?.email || ''}
+              members={allDiscoverableMembers}
+              posts={rawAllPosts}
+              settings={platformSettings}
+              ecosystem={ecosystem}
+              sponsorSlots={sponsorSlots}
+              partnerInquiries={partnerInquiries}
+              auditLogs={adminAuditLogs}
+              onSaveSettings={handleAdminSaveSettings}
+              onSaveSponsor={handleAdminSaveSponsor}
+              onDeleteSponsor={handleAdminDeleteSponsor}
+              onUpdateInquiryStatus={handleAdminUpdateInquiryStatus}
+              onUpdatePostFlags={handleAdminUpdatePostFlags}
+              onDeletePost={handleAdminDeletePost}
+              onUpdateMemberFlags={handleAdminUpdateMemberFlags}
+              onSyncWebNow={handleManualFeedRefresh}
+              onOpenPostDetail={handleOpenPostDetail}
+              onOpenProfile={handleOpenProfile}
+              onOpenAuth={handleOpenAuthPage}
             />
           )}
         </main>
@@ -2174,7 +2766,16 @@ export default function App() {
         {/* Quiet Borderless Footer */}
         <footer className="hidden lg:flex items-center justify-between px-8 py-6 text-xs text-zinc-500">
           <span>Core Joint · Built and developed by Rupal Technologies Limited</span>
-          <span>Investors · Startup Founders · Tech Beginners</span>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => navigateView('partner')}
+              className="hover:text-[#B3001B] transition-colors cursor-pointer"
+            >
+              Partner & Pro
+            </button>
+            <span>Investors · Startup Founders · Tech Beginners</span>
+          </div>
         </footer>
       </div>
 
@@ -2190,7 +2791,7 @@ export default function App() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setActiveView(item.id)}
+              onClick={() => navigateView(item.id)}
               aria-current={isActive ? 'page' : undefined}
               className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer px-0.5 ${
                 isActive ? 'text-[#FF6B7F]' : 'text-zinc-400'

@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BadgeCheck,
+  Camera,
   Check,
   Edit3,
+  Image as ImageIcon,
   MapPin,
   MessageCircle,
+  Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -12,12 +16,19 @@ import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
 import { GENERATED_ASSETS } from '../data/seedData';
 import {
+  compressAvatarImageFile,
+  compressCoverImageFile,
+  isSafeMediaSrc,
+} from '../utils/mediaUtils';
+import {
   getConnectionStateForMember,
+  isSafeHttpsUrl,
   ROLE_LABELS,
   validateProfilePayload,
 } from '../utils/platformLogic';
 import type {
   ConnectionRecord,
+  ExternalComment,
   FeedPost,
   MemberProfile,
   PostComment,
@@ -34,7 +45,10 @@ interface ProfileViewProps {
   commentsByPost: Record<string, PostComment[]>;
   isSignedIn: boolean;
   onBack: () => void;
-  onSaveProfile: (updated: MemberProfile) => Promise<void>;
+  onSaveProfile: (
+    updated: MemberProfile,
+    mediaOptions?: { avatarBlobDataUrl?: string | null; coverBlobDataUrl?: string | null },
+  ) => Promise<void>;
   onSendConnection: (target: MemberProfile, note: string) => Promise<void>;
   onRespondConnection: (connectionId: string, status: 'accepted' | 'declined') => Promise<void>;
   onToggleLike: (post: FeedPost) => void;
@@ -46,6 +60,10 @@ interface ProfileViewProps {
   onOpenAuth: () => void;
   onOpenOnboarding?: () => void;
   onMessageMember?: (member: MemberProfile) => void;
+  onOpenDetail?: (post: FeedPost) => void;
+  externalCommentsByPost?: Record<string, ExternalComment[]>;
+  externalCommentsLoadingMap?: Record<string, boolean>;
+  onSyncExternalComments?: (post: FeedPost) => void;
 }
 
 export function ProfileView({
@@ -70,6 +88,10 @@ export function ProfileView({
   onOpenAuth,
   onOpenOnboarding,
   onMessageMember,
+  onOpenDetail,
+  externalCommentsByPost = {},
+  externalCommentsLoadingMap = {},
+  onSyncExternalComments,
 }: ProfileViewProps) {
   const isOwnProfile = member.userId === currentUser.userId;
   const [activeTab, setActiveTab] = useState<'posts' | 'pitches' | 'saved'>('posts');
@@ -85,8 +107,15 @@ export function ProfileView({
   const [location, setLocation] = useState(member.location);
   const [seeking, setSeeking] = useState(member.seeking);
   const [offering, setOffering] = useState(member.offering);
+  const [coverUrlInput, setCoverUrlInput] = useState(member.coverUrl || '');
+  const [pendingAvatarBlob, setPendingAvatarBlob] = useState<string | null | undefined>(undefined);
+  const [pendingCoverBlob, setPendingCoverBlob] = useState<string | null | undefined>(undefined);
+  const [uploadingMedia, setUploadingMedia] = useState<'avatar' | 'cover' | null>(null);
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState('');
+
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setDisplayName(member.displayName);
@@ -98,10 +127,13 @@ export function ProfileView({
     setLocation(member.location);
     setSeeking(member.seeking);
     setOffering(member.offering);
+    setCoverUrlInput(member.coverUrl || '');
+    setPendingAvatarBlob(undefined);
+    setPendingCoverBlob(undefined);
     setEditing(false);
     setEditError('');
     setActiveTab('posts');
-  }, [member.userId, member.displayName, member.handle, member.role, member.headline, member.bio, member.focus, member.location, member.seeking, member.offering]);
+  }, [member.userId, member.displayName, member.handle, member.role, member.headline, member.bio, member.focus, member.location, member.seeking, member.offering, member.coverUrl]);
 
   const memberPosts = useMemo(
     () => allPosts.filter((p) => p.authorId === member.userId),
@@ -147,6 +179,41 @@ export function ProfileView({
         ? savedPosts
         : memberPosts;
 
+  const handleAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEditError('');
+    setUploadingMedia('avatar');
+    try {
+      const compressed = await compressAvatarImageFile(file);
+      setPendingAvatarBlob(compressed.dataUrl);
+      if (!editing) setEditing(true);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Unable to upload profile photo.');
+    } finally {
+      setUploadingMedia(null);
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+    }
+  };
+
+  const handleCoverFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEditError('');
+    setUploadingMedia('cover');
+    try {
+      const compressed = await compressCoverImageFile(file);
+      setPendingCoverBlob(compressed.dataUrl);
+      setCoverUrlInput('');
+      if (!editing) setEditing(true);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Unable to upload cover image.');
+    } finally {
+      setUploadingMedia(null);
+      if (coverInputRef.current) coverInputRef.current.value = '';
+    }
+  };
+
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     const check = validateProfilePayload({ displayName, handle, headline, bio });
@@ -154,22 +221,53 @@ export function ProfileView({
       setEditError(check.error || 'Please check your profile details.');
       return;
     }
+    const cleanCoverUrl = coverUrlInput.trim();
+    if (cleanCoverUrl && !/^data:image\//i.test(cleanCoverUrl) && !isSafeHttpsUrl(cleanCoverUrl)) {
+      setEditError('Cover image link must start with https://.');
+      return;
+    }
     setEditError('');
     setSaving(true);
     try {
-      await onSaveProfile({
-        ...member,
-        displayName: displayName.trim(),
-        handle: handle.trim(),
-        role,
-        headline: headline.trim(),
-        bio: bio.trim(),
-        focus: focus.trim(),
-        location: location.trim(),
-        seeking: seeking.trim(),
-        offering: offering.trim(),
-        updatedAtMs: Date.now(),
-      });
+      const nextAvatarUrl =
+        pendingAvatarBlob === null
+          ? ''
+          : pendingAvatarBlob
+            ? pendingAvatarBlob
+            : member.avatarUrl;
+      const nextCoverUrl =
+        pendingCoverBlob === null
+          ? ''
+          : pendingCoverBlob
+            ? pendingCoverBlob
+            : cleanCoverUrl;
+      await onSaveProfile(
+        {
+          ...member,
+          displayName: displayName.trim(),
+          handle: handle.trim(),
+          role,
+          headline: headline.trim(),
+          bio: bio.trim(),
+          focus: focus.trim(),
+          location: location.trim(),
+          seeking: seeking.trim(),
+          offering: offering.trim(),
+          avatarUrl: nextAvatarUrl,
+          coverUrl: nextCoverUrl,
+          hasCustomAvatar:
+            pendingAvatarBlob === null ? false : pendingAvatarBlob ? true : member.hasCustomAvatar,
+          hasCustomCover:
+            pendingCoverBlob === null ? false : pendingCoverBlob ? true : member.hasCustomCover,
+          updatedAtMs: Date.now(),
+        },
+        {
+          avatarBlobDataUrl: pendingAvatarBlob,
+          coverBlobDataUrl: pendingCoverBlob,
+        },
+      );
+      setPendingAvatarBlob(undefined);
+      setPendingCoverBlob(undefined);
       setEditing(false);
     } catch (err) {
       setEditError(err instanceof Error ? err.message : 'Unable to save profile.');
@@ -177,6 +275,31 @@ export function ProfileView({
       setSaving(false);
     }
   };
+
+  const defaultCover =
+    member.role === 'investor'
+      ? GENERATED_ASSETS.featuredPitchStudio
+      : member.role === 'founder'
+        ? GENERATED_ASSETS.pitchHardwareSensor
+        : GENERATED_ASSETS.aiLabSculpture;
+
+  const displayedCover =
+    pendingCoverBlob === null
+      ? defaultCover
+      : pendingCoverBlob
+        ? pendingCoverBlob
+        : member.coverUrl && isSafeMediaSrc(member.coverUrl)
+          ? member.coverUrl
+          : defaultCover;
+  const hasCustomDisplayedCover =
+    pendingCoverBlob !== null && (Boolean(pendingCoverBlob) || Boolean(member.coverUrl));
+
+  const displayedAvatar =
+    pendingAvatarBlob === null
+      ? ''
+      : pendingAvatarBlob
+        ? pendingAvatarBlob
+        : member.avatarUrl;
 
   return (
     <div className="space-y-3 sm:space-y-6">
@@ -203,37 +326,88 @@ export function ProfileView({
 
       {/* Elevated Hero Profile Card */}
       <section className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-md overflow-hidden">
-        {/* Obsidian Cover Banner */}
-        <div className="relative h-28 sm:h-44 bg-[#0B0B0B] overflow-hidden">
+        {/* Cover Banner with optional owner upload overlay */}
+        <div className="relative h-32 sm:h-48 bg-[#0B0B0B] overflow-hidden group">
           <img
-            src={
-              member.role === 'investor'
-                ? GENERATED_ASSETS.featuredPitchStudio
-                : member.role === 'founder'
-                  ? GENERATED_ASSETS.pitchHardwareSensor
-                  : GENERATED_ASSETS.aiLabSculpture
-            }
-            alt=""
-            className="w-full h-full object-cover opacity-35"
+            src={displayedCover}
+            alt={`${member.displayName} cover`}
+            referrerPolicy="no-referrer"
+            className={`w-full h-full object-cover ${
+              hasCustomDisplayedCover ? 'opacity-90' : 'opacity-40'
+            }`}
           />
           <div
-            className="absolute inset-0 bg-gradient-to-t from-[#0B0B0B]/90 via-[#0B0B0B]/40 to-transparent"
+            className="absolute inset-0 bg-gradient-to-t from-[#0B0B0B]/85 via-[#0B0B0B]/25 to-transparent"
             aria-hidden="true"
           />
+          {isOwnProfile && (
+            <div className="absolute top-3 right-3 flex items-center gap-2 z-10">
+              <input
+                ref={coverInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleCoverFile}
+                className="hidden"
+                id="profile-cover-upload"
+              />
+              <label
+                htmlFor="profile-cover-upload"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0B0B0B]/80 backdrop-blur-sm text-white text-[11px] font-semibold hover:bg-[#B3001B] transition-colors cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{uploadingMedia === 'cover' ? 'Uploading...' : 'Change Cover'}</span>
+              </label>
+              {hasCustomDisplayedCover && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingCoverBlob(null);
+                    setCoverUrlInput('');
+                    if (!editing) setEditing(true);
+                  }}
+                  aria-label="Remove cover image"
+                  className="p-1.5 rounded-full bg-[#0B0B0B]/80 backdrop-blur-sm text-white hover:bg-[#B3001B] transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="px-3.5 sm:px-8 pb-5 sm:pb-8">
           {/* Avatar + Primary Action Row */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 -mt-10 sm:-mt-12 relative z-10">
-            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full p-1 bg-white shadow-rupal-md flex items-center justify-center shrink-0">
-              <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
-                <Avatar
-                  name={member.displayName}
-                  src={member.avatarUrl}
-                  role={member.role}
-                  size="full"
-                />
+            <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0">
+              <div className="w-full h-full rounded-full p-1 bg-white shadow-rupal-md flex items-center justify-center overflow-hidden">
+                <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
+                  <Avatar
+                    name={member.displayName}
+                    src={displayedAvatar}
+                    role={member.role}
+                    size="full"
+                  />
+                </div>
               </div>
+              {isOwnProfile && (
+                <>
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleAvatarFile}
+                    className="hidden"
+                    id="profile-avatar-upload"
+                  />
+                  <label
+                    htmlFor="profile-avatar-upload"
+                    aria-label="Upload profile photo"
+                    className="absolute bottom-0 right-0 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#0B0B0B] text-white shadow-rupal-md flex items-center justify-center hover:bg-[#B3001B] transition-colors cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                  </label>
+                </>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
@@ -327,10 +501,19 @@ export function ProfileView({
           {/* Identity Info */}
           <div className="mt-5 space-y-3">
             <div>
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight text-[#0B0B0B]">
                   {member.displayName}
                 </h1>
+                {member.isVerifiedMember && (
+                  <span
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#B3001B]"
+                    title="Verified by Rupal Technologies Limited"
+                  >
+                    <BadgeCheck className="w-4 h-4" aria-hidden="true" />
+                    <span>Verified</span>
+                  </span>
+                )}
                 <span
                   className={`text-xs font-semibold ${
                     member.role === 'investor' ? 'text-[#B3001B]' : 'text-zinc-600'
@@ -338,6 +521,12 @@ export function ProfileView({
                 >
                   {ROLE_LABELS[member.role]}
                 </span>
+                {member.userId.startsWith('seed_') && (
+                  <span className="text-[11px] font-medium text-zinc-400">· Sample Profile</span>
+                )}
+                {member.userId.startsWith('web_') && (
+                  <span className="text-[11px] font-medium text-zinc-400">· Community Profile</span>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 mt-1">
                 <span className="font-mono">@{member.handle}</span>
@@ -416,10 +605,66 @@ export function ProfileView({
           className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-md p-4 sm:p-8 space-y-4 sm:space-y-5 animate-rupal-fade-up"
         >
           <div>
-            <h2 className="font-display font-bold text-lg text-[#0B0B0B]">Edit Profile Details</h2>
+            <h2 className="font-display font-bold text-lg text-[#0B0B0B]">Edit Profile & Photos</h2>
             <p className="text-xs text-zinc-500 mt-0.5">
               Changes sync live to your public Core Joint profile.
             </p>
+          </div>
+
+          {/* Photo & Cover Controls */}
+          <div className="grid sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-[#F5F5F7]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <Avatar name={displayName || member.displayName} src={displayedAvatar} role={role} size="md" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#0B0B0B]">Profile Photo</p>
+                  <p className="text-[11px] text-zinc-500 truncate">JPG, PNG, WebP · Auto-sized</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <label
+                  htmlFor="profile-avatar-upload"
+                  className="px-3 py-1.5 rounded-xl bg-white text-[11px] font-semibold text-[#0B0B0B] shadow-rupal-xs hover:text-[#B3001B] cursor-pointer"
+                >
+                  {uploadingMedia === 'avatar' ? 'Wait...' : 'Upload'}
+                </label>
+                {displayedAvatar && (
+                  <button
+                    type="button"
+                    onClick={() => setPendingAvatarBlob(null)}
+                    className="p-1.5 rounded-xl bg-white text-zinc-500 hover:text-[#B3001B] shadow-rupal-xs cursor-pointer"
+                    aria-label="Remove profile photo"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B0B0B]">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#B3001B]" aria-hidden="true" />
+                  Cover Banner
+                </span>
+                <label
+                  htmlFor="profile-cover-upload"
+                  className="text-[11px] font-semibold text-[#B3001B] hover:underline cursor-pointer"
+                >
+                  {uploadingMedia === 'cover' ? 'Uploading...' : 'Upload file'}
+                </label>
+              </div>
+              <input
+                type="url"
+                value={coverUrlInput}
+                onChange={(e) => {
+                  setPendingCoverBlob(undefined);
+                  setCoverUrlInput(e.target.value);
+                }}
+                placeholder="Or paste https:// cover image URL"
+                className="w-full px-3 py-2 rounded-xl bg-white text-xs text-[#0B0B0B] shadow-rupal-xs outline-none"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-2 p-1.5 bg-[#F5F5F7] rounded-2xl shadow-rupal-xs">
@@ -620,6 +865,10 @@ export function ProfileView({
               onExpandComments={onExpandComments}
               onCollapseComments={onCollapseComments}
               onRoastPitch={onRoastPitch}
+              onOpenDetail={onOpenDetail}
+              externalComments={externalCommentsByPost[post.postId] || []}
+              externalCommentsLoading={Boolean(externalCommentsLoadingMap[post.postId])}
+              onSyncExternalComments={onSyncExternalComments}
             />
           ))}
         </div>
