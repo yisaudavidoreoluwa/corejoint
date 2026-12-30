@@ -4,6 +4,7 @@ import {
   Check,
   Edit3,
   MapPin,
+  MessageCircle,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -44,6 +45,7 @@ interface ProfileViewProps {
   onRoastPitch: (post: FeedPost) => void;
   onOpenAuth: () => void;
   onOpenOnboarding?: () => void;
+  onMessageMember?: (member: MemberProfile) => void;
 }
 
 export function ProfileView({
@@ -67,6 +69,7 @@ export function ProfileView({
   onRoastPitch,
   onOpenAuth,
   onOpenOnboarding,
+  onMessageMember,
 }: ProfileViewProps) {
   const isOwnProfile = member.userId === currentUser.userId;
   const [activeTab, setActiveTab] = useState<'posts' | 'pitches' | 'saved'>('posts');
@@ -305,6 +308,16 @@ export function ProfileView({
                         Decline
                       </button>
                     </div>
+                  )}
+                  {onMessageMember && (
+                    <button
+                      type="button"
+                      onClick={() => onMessageMember(member)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F5F5F7] text-[#0B0B0B] text-xs font-semibold shadow-rupal-xs hover:bg-[#0B0B0B] hover:text-white transition-all cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Message</span>
+                    </button>
                   )}
                 </>
               )}

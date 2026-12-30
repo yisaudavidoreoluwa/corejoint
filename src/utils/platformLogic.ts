@@ -2,6 +2,7 @@ import type {
   AiLabRecord,
   AnalyticsSummary,
   CategoryMetric,
+  ChatConversation,
   ConnectionRecord,
   FeedPost,
   FundingStage,
@@ -465,3 +466,214 @@ export function computeAnalyticsSummary(params: {
 export function sortCommentsChronological(comments: PostComment[]): PostComment[] {
   return [...comments].sort((a, b) => a.createdAtMs - b.createdAtMs);
 }
+
+export function makeConversationId(userA: string, userB: string): string {
+  const safeA = sanitizeIdSegment(userA);
+  const safeB = sanitizeIdSegment(userB);
+  const [first, second] = [safeA, safeB].sort();
+  return `${first}__${second}`.slice(0, 260);
+}
+
+export function validateChatMessagePayload(
+  body: string,
+  mediaUrl: string = '',
+): { ok: boolean; error?: string } {
+  const cleanBody = body.trim();
+  const cleanMedia = mediaUrl.trim();
+  if (!cleanBody && !cleanMedia) {
+    return { ok: false, error: 'Type a message or attach an image.' };
+  }
+  if (cleanBody.length > 1500) {
+    return { ok: false, error: 'Message cannot exceed 1,500 characters.' };
+  }
+  if (cleanMedia.length > 500) {
+    return { ok: false, error: 'Image URL is too long.' };
+  }
+  if (cleanMedia && !/^https?:\/\//i.test(cleanMedia) && !/^data:image\//i.test(cleanMedia)) {
+    return { ok: false, error: 'Enter a valid https:// image URL.' };
+  }
+  return { ok: true };
+}
+
+export function getUnreadCountForConversation(
+  conversation: ChatConversation,
+  userId: string,
+): number {
+  if (conversation.participantAId === userId) return Math.max(0, conversation.unreadForA || 0);
+  if (conversation.participantBId === userId) return Math.max(0, conversation.unreadForB || 0);
+  return 0;
+}
+
+export function getUnreadMessagesCount(
+  conversations: ChatConversation[],
+  userId: string,
+): number {
+  return conversations.reduce(
+    (total, convo) => total + getUnreadCountForConversation(convo, userId),
+    0,
+  );
+}
+
+export function filterPostsByRole(
+  posts: FeedPost[],
+  roleFilter: UserRole | 'entrepreneur' | 'all',
+): FeedPost[] {
+  if (roleFilter === 'all') return posts;
+  if (roleFilter === 'entrepreneur') {
+    return posts.filter(
+      (p) =>
+        p.authorRole === 'founder' &&
+        (p.category === 'pitch' ||
+          p.category === 'thesis' ||
+          /wealth|joint|venture|revenue|startup|entrepreneur|business|mrr/i.test(
+            `${p.title} ${p.body} ${p.tags.join(' ')}`,
+          )),
+    );
+  }
+  return posts.filter((p) => p.authorRole === roleFilter);
+}
+
+export interface AlgorithmicRankParams {
+  userRole: UserRole;
+  personaLabel?: string;
+  interests?: string[];
+  lastViewedPostMs: number;
+  nowMs?: number;
+}
+
+const ROLE_CATEGORY_WEIGHTS: Record<
+  UserRole | 'entrepreneur',
+  Record<PostCategory, number>
+> = {
+  investor: { pitch: 48, thesis: 36, build_log: 20, question: 10 },
+  founder: { build_log: 42, thesis: 34, pitch: 32, question: 18 },
+  beginner: { question: 46, build_log: 38, thesis: 20, pitch: 18 },
+  entrepreneur: { pitch: 44, thesis: 40, build_log: 28, question: 16 },
+};
+
+const ROLE_AUTHOR_AFFINITY: Record<
+  UserRole | 'entrepreneur',
+  Record<UserRole, number>
+> = {
+  investor: { founder: 26, investor: 16, beginner: 8 },
+  founder: { investor: 24, founder: 22, beginner: 12 },
+  beginner: { founder: 22, beginner: 24, investor: 18 },
+  entrepreneur: { investor: 24, founder: 24, beginner: 10 },
+};
+
+/**
+ * Ranks Core Joint feed so that:
+ * 1) Unseen posts created strictly AFTER the user's lastViewedPostMs appear FIRST (newest first, role-weighted ties).
+ * 2) Remaining posts are scored by user signup role/persona, onboarding interests, freshness, engagement, and
+ *    lightly interleaved so founders, investors, entrepreneurs, and beginners all stay represented.
+ */
+export function rankFeedAlgorithmically(
+  posts: FeedPost[],
+  params: AlgorithmicRankParams,
+): { ranked: FeedPost[]; unseenIds: Set<string> } {
+  const nowMs = params.nowMs ?? Date.now();
+  const personaKey: UserRole | 'entrepreneur' =
+    /entrepreneur|wealth/i.test(params.personaLabel || '')
+      ? 'entrepreneur'
+      : params.userRole;
+  const normalizedInterests = (params.interests || [])
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+
+  const scorePost = (post: FeedPost): number => {
+    const categoryBoost = ROLE_CATEGORY_WEIGHTS[personaKey][post.category] ?? 15;
+    const authorBoost = ROLE_AUTHOR_AFFINITY[personaKey][post.authorRole] ?? 10;
+
+    // Interest keyword boost
+    const haystack = `${post.title} ${post.body} ${post.tags.join(' ')}`.toLowerCase();
+    let interestBoost = 0;
+    for (const term of normalizedInterests) {
+      const tokens = term.split(/[\s&,/-]+/).filter((t) => t.length >= 3);
+      if (tokens.some((tok) => haystack.includes(tok))) {
+        interestBoost += 14;
+      }
+    }
+    interestBoost = Math.min(interestBoost, 42);
+
+    // Engagement signal (log-scaled so viral web threads don't drown out fresh community posts)
+    const engagementRaw = Math.max(0, post.likesCount) + Math.max(0, post.commentsCount) * 2.2;
+    const engagementBoost = Math.min(28, Math.log10(engagementRaw + 1) * 16);
+
+    // Native Core Joint posts get a gentle boost over external passive web signals
+    const sourceBoost = post.source === 'web' ? 0 : 18;
+
+    // Freshness decay (hours since posted)
+    const ageHours = Math.max(0, (nowMs - post.createdAtMs) / (1000 * 60 * 60));
+    const recencyBoost = 40 / (1 + ageHours / 18);
+
+    return categoryBoost + authorBoost + interestBoost + engagementBoost + sourceBoost + recencyBoost;
+  };
+
+  const unseenIds = new Set<string>();
+  const unseen: FeedPost[] = [];
+  const seen: FeedPost[] = [];
+
+  for (const post of posts) {
+    if (params.lastViewedPostMs > 0 && post.createdAtMs > params.lastViewedPostMs) {
+      unseenIds.add(post.postId);
+      unseen.push(post);
+    } else {
+      seen.push(post);
+    }
+  }
+
+  // Unseen posts strictly pinned to top: newest first, role-affinity score breaks close ties
+  unseen.sort((a, b) => {
+    const timeDiff = b.createdAtMs - a.createdAtMs;
+    if (Math.abs(timeDiff) > 60 * 1000) return timeDiff;
+    return scorePost(b) - scorePost(a);
+  });
+
+  // Rank seen pool by algorithmic score
+  const scoredSeen = seen
+    .map((post) => ({ post, score: scorePost(post) }))
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return b.post.createdAtMs - a.post.createdAtMs;
+    });
+
+  // Light diversity pass: avoid showing 3 identical-source or identical-role posts back-to-back
+  const interleaved: FeedPost[] = [];
+  const remaining = [...scoredSeen];
+  while (remaining.length > 0) {
+    let pickIdx = 0;
+    if (interleaved.length >= 2) {
+      const prev1 = interleaved[interleaved.length - 1];
+      const prev2 = interleaved[interleaved.length - 2];
+      const sameRoleStreak = prev1.authorRole === prev2.authorRole;
+      const sameSourceStreak = prev1.source === prev2.source;
+      if (sameRoleStreak || sameSourceStreak) {
+        let altIdx = remaining.findIndex(
+          (cand, idx) =>
+            idx <= 6 &&
+            (!sameRoleStreak || cand.post.authorRole !== prev1.authorRole) &&
+            (!sameSourceStreak || cand.post.source !== prev1.source),
+        );
+        if (altIdx === -1 && sameRoleStreak) {
+          altIdx = remaining.findIndex(
+            (cand, idx) => idx <= 6 && cand.post.authorRole !== prev1.authorRole,
+          );
+        }
+        if (altIdx === -1 && sameSourceStreak) {
+          altIdx = remaining.findIndex(
+            (cand, idx) => idx <= 6 && cand.post.source !== prev1.source,
+          );
+        }
+        if (altIdx !== -1) pickIdx = altIdx;
+      }
+    }
+    const [chosen] = remaining.splice(pickIdx, 1);
+    interleaved.push(chosen.post);
+  }
+
+  return {
+    ranked: [...unseen, ...interleaved],
+    unseenIds,
+  };
+}
+

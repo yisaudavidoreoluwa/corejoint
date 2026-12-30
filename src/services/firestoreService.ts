@@ -17,13 +17,16 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { makeConnectionId, makeSafeId } from '../utils/platformLogic';
+import { makeConnectionId, makeConversationId, makeSafeId } from '../utils/platformLogic';
 import type {
   AiLabMode,
   AiLabRecord,
+  ChatConversation,
+  ChatMessage,
   ConnectionRecord,
   FeedPost,
   FundingStage,
+  MediaType,
   MemberProfile,
   PostCategory,
   PostComment,
@@ -88,11 +91,50 @@ function mapDocToPost(d: Record<string, unknown>): FeedPost {
     fundingTarget: String(d.fundingTarget || ''),
     traction: String(d.traction || ''),
     imageUrl: String(d.imageUrl || ''),
+    mediaUrl: String(d.mediaUrl || d.imageUrl || ''),
+    mediaType: (d.mediaType as MediaType) || (d.imageUrl ? 'image' : ''),
+    hasMediaBlob: Boolean(d.hasMediaBlob),
     likesCount: Number(d.likesCount) || 0,
     commentsCount: Number(d.commentsCount) || 0,
     createdAtMs: toMs(d.createdAt),
     updatedAtMs: toMs(d.updatedAt),
     source: 'cloud',
+  };
+}
+
+function mapDocToConversation(d: Record<string, unknown>): ChatConversation {
+  return {
+    conversationId: String(d.conversationId || ''),
+    participantIds: Array.isArray(d.participantIds) ? (d.participantIds as string[]) : [],
+    participantAId: String(d.participantAId || ''),
+    participantBId: String(d.participantBId || ''),
+    participantAName: String(d.participantAName || 'Core Joint Member'),
+    participantARole: (d.participantARole as UserRole) || 'founder',
+    participantAAvatarUrl: String(d.participantAAvatarUrl || ''),
+    participantBName: String(d.participantBName || 'Core Joint Member'),
+    participantBRole: (d.participantBRole as UserRole) || 'founder',
+    participantBAvatarUrl: String(d.participantBAvatarUrl || ''),
+    lastMessageText: String(d.lastMessageText || ''),
+    lastMessageSenderId: String(d.lastMessageSenderId || ''),
+    lastMessageAtMs: toMs(d.lastMessageAt),
+    unreadForA: Math.max(0, Number(d.unreadForA) || 0),
+    unreadForB: Math.max(0, Number(d.unreadForB) || 0),
+    createdAtMs: toMs(d.createdAt),
+    updatedAtMs: toMs(d.updatedAt),
+  };
+}
+
+function mapDocToChatMessage(d: Record<string, unknown>, fallbackId = ''): ChatMessage {
+  return {
+    messageId: String(d.messageId || fallbackId),
+    conversationId: String(d.conversationId || ''),
+    senderId: String(d.senderId || ''),
+    senderName: String(d.senderName || 'Core Joint Member'),
+    senderRole: (d.senderRole as UserRole) || 'founder',
+    body: String(d.body || ''),
+    mediaUrl: String(d.mediaUrl || ''),
+    mediaType: d.mediaType === 'image' ? 'image' : '',
+    createdAtMs: toMs(d.createdAt),
   };
 }
 
@@ -261,32 +303,7 @@ export async function fetchCloudPosts(): Promise<FeedPost[]> {
     );
     const snap = await getDocs(q);
     return snap.docs
-      .map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          postId: d.postId,
-          visibility: 'public' as const,
-          authorId: d.authorId,
-          authorName: d.authorName,
-          authorRole: d.authorRole as UserRole,
-          authorHeadline: d.authorHeadline,
-          authorAvatarUrl: d.authorAvatarUrl,
-          category: d.category as PostCategory,
-          title: d.title,
-          body: d.body,
-          codeSnippet: d.codeSnippet,
-          tags: Array.isArray(d.tags) ? d.tags : [],
-          stage: d.stage as FundingStage,
-          fundingTarget: d.fundingTarget,
-          traction: d.traction,
-          imageUrl: d.imageUrl,
-          likesCount: Number(d.likesCount) || 0,
-          commentsCount: Number(d.commentsCount) || 0,
-          createdAtMs: toMs(d.createdAt),
-          updatedAtMs: toMs(d.updatedAt),
-          source: 'cloud' as const,
-        };
-      })
+      .map((docSnap) => mapDocToPost(docSnap.data()))
       .sort((a, b) => b.createdAtMs - a.createdAtMs);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
@@ -338,12 +355,26 @@ export async function createCloudPost(
     fundingTarget: string;
     traction: string;
     imageUrl: string;
+    mediaUrl?: string;
+    mediaType?: MediaType;
+    mediaBlobDataUrl?: string;
+    mediaBlobMimeType?: 'image/jpeg' | 'image/webp' | 'image/png';
   },
 ): Promise<FeedPost> {
   const postId = makeSafeId('post');
   const path = `posts/${postId}`;
+  const hasBlob = Boolean(payload.mediaBlobDataUrl && payload.mediaBlobMimeType);
+  const safeMediaUrl = hasBlob
+    ? ''
+    : (payload.mediaUrl || payload.imageUrl || '').trim().slice(0, 500);
+  const safeMediaType: MediaType = hasBlob
+    ? 'image'
+    : payload.mediaType || (safeMediaUrl ? 'image' : '');
+  const safeImageUrl = safeMediaType === 'image' && !hasBlob ? safeMediaUrl : '';
+
   try {
-    await setDoc(doc(db, 'posts', postId), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'posts', postId), {
       postId,
       visibility: 'public',
       authorId: author.userId,
@@ -359,12 +390,29 @@ export async function createCloudPost(
       stage: payload.stage,
       fundingTarget: payload.fundingTarget.trim().slice(0, 40),
       traction: payload.traction.trim().slice(0, 120),
-      imageUrl: payload.imageUrl.slice(0, 400),
+      imageUrl: safeImageUrl,
+      mediaUrl: safeMediaUrl,
+      mediaType: safeMediaType,
+      hasMediaBlob: hasBlob,
       likesCount: 0,
       commentsCount: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+
+    if (hasBlob && payload.mediaBlobDataUrl && payload.mediaBlobMimeType) {
+      batch.set(doc(db, 'postMedia', postId), {
+        mediaId: postId,
+        postId,
+        authorId: author.userId,
+        visibility: 'public',
+        mimeType: payload.mediaBlobMimeType,
+        dataUrl: payload.mediaBlobDataUrl,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
     const now = Date.now();
     return {
       postId,
@@ -382,7 +430,10 @@ export async function createCloudPost(
       stage: payload.stage,
       fundingTarget: payload.fundingTarget.trim(),
       traction: payload.traction.trim(),
-      imageUrl: payload.imageUrl,
+      imageUrl: hasBlob ? payload.mediaBlobDataUrl! : safeImageUrl,
+      mediaUrl: hasBlob ? payload.mediaBlobDataUrl! : safeMediaUrl,
+      mediaType: safeMediaType,
+      hasMediaBlob: hasBlob,
       likesCount: 0,
       commentsCount: 0,
       createdAtMs: now,
@@ -391,6 +442,35 @@ export async function createCloudPost(
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchPostMediaByIds(
+  postIds: string[],
+): Promise<Record<string, string>> {
+  const unique = Array.from(new Set(postIds.filter(Boolean))).slice(0, 30);
+  if (unique.length === 0) return {};
+  const path = 'postMedia';
+  try {
+    const out: Record<string, string> = {};
+    // Firestore `in` accepts up to 30 values in a single read batch
+    const q = query(
+      collection(db, path),
+      where('visibility', '==', 'public'),
+      where('postId', 'in', unique),
+      limit(30),
+    );
+    const snap = await getDocs(q);
+    for (const dSnap of snap.docs) {
+      const d = dSnap.data();
+      if (typeof d.postId === 'string' && typeof d.dataUrl === 'string') {
+        out[d.postId] = d.dataUrl;
+      }
+    }
+    return out;
+  } catch (error) {
+    console.warn('Could not load attached post media:', error);
+    return {};
   }
 }
 
@@ -847,3 +927,214 @@ export function subscribeUserAiOutputs(
     (error) => reportSnapshotError(error, OperationType.LIST, path, onError),
   );
 }
+
+/* -------------------------------------------------------------------------- */
+/* Real-time Direct Messaging (Firestore conversations + messages)            */
+/* -------------------------------------------------------------------------- */
+
+export async function ensureCloudConversation(
+  me: MemberProfile,
+  other: MemberProfile,
+): Promise<ChatConversation> {
+  const conversationId = makeConversationId(me.userId, other.userId);
+  const path = `conversations/${conversationId}`;
+  const isMeFirst = [me.userId, other.userId].sort()[0] === me.userId;
+  const partA = isMeFirst ? me : other;
+  const partB = isMeFirst ? other : me;
+
+  try {
+    const convRef = doc(db, 'conversations', conversationId);
+    const snap = await getDoc(convRef);
+    if (snap.exists()) {
+      return mapDocToConversation(snap.data());
+    }
+
+    await setDoc(convRef, {
+      conversationId,
+      participantIds: [partA.userId, partB.userId],
+      participantAId: partA.userId,
+      participantBId: partB.userId,
+      participantAName: partA.displayName.slice(0, 80),
+      participantARole: partA.role,
+      participantAAvatarUrl: partA.avatarUrl.slice(0, 400),
+      participantBName: partB.displayName.slice(0, 80),
+      participantBRole: partB.role,
+      participantBAvatarUrl: partB.avatarUrl.slice(0, 400),
+      lastMessageText: '',
+      lastMessageSenderId: '',
+      lastMessageAt: serverTimestamp(),
+      unreadForA: 0,
+      unreadForB: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const now = Date.now();
+    return {
+      conversationId,
+      participantIds: [partA.userId, partB.userId],
+      participantAId: partA.userId,
+      participantBId: partB.userId,
+      participantAName: partA.displayName,
+      participantARole: partA.role,
+      participantAAvatarUrl: partA.avatarUrl,
+      participantBName: partB.displayName,
+      participantBRole: partB.role,
+      participantBAvatarUrl: partB.avatarUrl,
+      lastMessageText: '',
+      lastMessageSenderId: '',
+      lastMessageAtMs: now,
+      unreadForA: 0,
+      unreadForB: 0,
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeUserConversations(
+  uid: string,
+  onUpdate: (conversations: ChatConversation[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const path = 'conversations';
+  const asA = new Map<string, ChatConversation>();
+  const asB = new Map<string, ChatConversation>();
+
+  const emitMerged = () => {
+    const merged = new Map<string, ChatConversation>();
+    for (const [id, conv] of asA) merged.set(id, conv);
+    for (const [id, conv] of asB) merged.set(id, conv);
+    onUpdate(Array.from(merged.values()).sort((a, b) => b.lastMessageAtMs - a.lastMessageAtMs));
+  };
+
+  const qA = query(collection(db, path), where('participantAId', '==', uid), limit(50));
+  const qB = query(collection(db, path), where('participantBId', '==', uid), limit(50));
+
+  const unsubA = onSnapshot(
+    qA,
+    (snap) => {
+      asA.clear();
+      for (const dSnap of snap.docs) {
+        const conv = mapDocToConversation(dSnap.data());
+        if (conv.conversationId) asA.set(conv.conversationId, conv);
+      }
+      emitMerged();
+    },
+    (error) => reportSnapshotError(error, OperationType.LIST, path, onError),
+  );
+
+  const unsubB = onSnapshot(
+    qB,
+    (snap) => {
+      asB.clear();
+      for (const dSnap of snap.docs) {
+        const conv = mapDocToConversation(dSnap.data());
+        if (conv.conversationId) asB.set(conv.conversationId, conv);
+      }
+      emitMerged();
+    },
+    (error) => reportSnapshotError(error, OperationType.LIST, path, onError),
+  );
+
+  return () => {
+    unsubA();
+    unsubB();
+  };
+}
+
+export function subscribeConversationMessages(
+  conversationId: string,
+  onUpdate: (messages: ChatMessage[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const path = `conversations/${conversationId}/messages`;
+  const q = query(
+    collection(db, path),
+    where('conversationId', '==', conversationId),
+    limit(80),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((dSnap) => mapDocToChatMessage(dSnap.data(), dSnap.id))
+        .sort((a, b) => a.createdAtMs - b.createdAtMs);
+      onUpdate(items);
+    },
+    (error) => reportSnapshotError(error, OperationType.LIST, path, onError),
+  );
+}
+
+export async function sendCloudChatMessage(
+  conversation: ChatConversation,
+  sender: MemberProfile,
+  body: string,
+  mediaUrl: string = '',
+): Promise<ChatMessage> {
+  const messageId = makeSafeId('msg');
+  const convId = conversation.conversationId;
+  const path = `conversations/${convId}/messages/${messageId}`;
+  const cleanBody = body.trim().slice(0, 1500);
+  const cleanMediaUrl = mediaUrl.trim().slice(0, 500);
+  const mediaType: '' | 'image' = cleanMediaUrl ? 'image' : '';
+  const preview = cleanBody || 'Shared an image';
+  const isSenderA = sender.userId === conversation.participantAId;
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'conversations', convId, 'messages', messageId), {
+      messageId,
+      conversationId: convId,
+      senderId: sender.userId,
+      senderName: sender.displayName.slice(0, 80),
+      senderRole: sender.role,
+      body: cleanBody,
+      mediaUrl: cleanMediaUrl,
+      mediaType,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'conversations', convId), {
+      lastMessageText: preview.slice(0, 500),
+      lastMessageSenderId: sender.userId,
+      lastMessageAt: serverTimestamp(),
+      unreadForA: isSenderA ? 0 : increment(1),
+      unreadForB: isSenderA ? increment(1) : 0,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return {
+      messageId,
+      conversationId: convId,
+      senderId: sender.userId,
+      senderName: sender.displayName,
+      senderRole: sender.role,
+      body: cleanBody,
+      mediaUrl: cleanMediaUrl,
+      mediaType,
+      createdAtMs: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function markCloudConversationRead(
+  conversation: ChatConversation,
+  userId: string,
+): Promise<void> {
+  const isA = conversation.participantAId === userId;
+  const currentUnread = isA ? conversation.unreadForA : conversation.unreadForB;
+  if (currentUnread <= 0) return;
+  const path = `conversations/${conversation.conversationId}`;
+  try {
+    await updateDoc(doc(db, 'conversations', conversation.conversationId), {
+      ...(isA ? { unreadForA: 0 } : { unreadForB: 0 }),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.warn('Could not mark conversation read:', error);
+  }
+}
+

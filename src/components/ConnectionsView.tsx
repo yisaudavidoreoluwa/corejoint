@@ -14,6 +14,7 @@ interface ConnectionsViewProps {
   onOpenPitch: (post: FeedPost) => void;
   onSignIn: () => void;
   onOpenProfile?: (userId: string) => void;
+  onMessageUserId?: (userId: string) => void;
 }
 
 export function ConnectionsView({
@@ -27,6 +28,7 @@ export function ConnectionsView({
   onOpenPitch,
   onSignIn,
   onOpenProfile,
+  onMessageUserId,
 }: ConnectionsViewProps) {
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [handle, setHandle] = useState(profile.handle);
@@ -196,13 +198,24 @@ export function ConnectionsView({
                         <p className="text-xs text-zinc-500">{ROLE_LABELS[otherRole]} · Connected</p>
                       </div>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveConnection(conn.connectionId)}
-                      className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] text-xs font-medium text-zinc-500 hover:text-[#B3001B] cursor-pointer"
-                    >
-                      Remove
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {onMessageUserId && (
+                        <button
+                          type="button"
+                          onClick={() => onMessageUserId(otherId)}
+                          className="px-3.5 py-1.5 rounded-xl bg-[#0B0B0B] text-white text-xs font-semibold hover:bg-[#B3001B] transition-colors cursor-pointer"
+                        >
+                          Message
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onRemoveConnection(conn.connectionId)}
+                        className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] text-xs font-medium text-zinc-500 hover:text-[#B3001B] cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
                 );
               })}

@@ -54,13 +54,31 @@
         "stage": { "type": "string", "enum": ["", "Idea", "Pre-Seed", "Seed", "Series A"] },
         "fundingTarget": { "type": "string", "minLength": 0, "maxLength": 40 },
         "traction": { "type": "string", "minLength": 0, "maxLength": 120 },
-        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "mediaType": { "type": "string", "enum": ["", "image", "video"] },
+        "hasMediaBlob": { "type": "boolean" },
         "likesCount": { "type": "integer" },
         "commentsCount": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["postId", "visibility", "authorId", "authorName", "authorRole", "authorHeadline", "authorAvatarUrl", "category", "title", "body", "codeSnippet", "tags", "stage", "fundingTarget", "traction", "imageUrl", "likesCount", "commentsCount", "createdAt", "updatedAt"]
+    },
+    "PostMedia": {
+      "title": "PostMedia",
+      "description": "Immutable compressed image media attached to a public post",
+      "type": "object",
+      "properties": {
+        "mediaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/webp", "image/png"] },
+        "dataUrl": { "type": "string", "minLength": 20, "maxLength": 420000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mediaId", "postId", "authorId", "visibility", "mimeType", "dataUrl", "createdAt"]
     },
     "Comment": {
       "title": "Comment",
@@ -107,6 +125,48 @@
       },
       "required": ["connectionId", "fromUserId", "toUserId", "fromName", "fromRole", "toName", "toRole", "note", "status", "createdAt", "updatedAt"]
     },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Direct messaging conversation between two Core Joint members",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array", "description": "Exactly 2 sorted member UIDs" },
+        "participantAId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantBId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantAName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "participantARole": { "type": "string", "enum": ["investor", "founder", "beginner"] },
+        "participantAAvatarUrl": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "participantBName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "participantBRole": { "type": "string", "enum": ["investor", "founder", "beginner"] },
+        "participantBAvatarUrl": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "lastMessageText": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "lastMessageSenderId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "unreadForA": { "type": "integer" },
+        "unreadForB": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "participantIds", "participantAId", "participantBId", "participantAName", "participantARole", "participantAAvatarUrl", "participantBName", "participantBRole", "participantBAvatarUrl", "lastMessageText", "lastMessageSenderId", "lastMessageAt", "unreadForA", "unreadForB", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside a direct conversation",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "senderRole": { "type": "string", "enum": ["investor", "founder", "beginner"] },
+        "body": { "type": "string", "minLength": 0, "maxLength": 1500 },
+        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "mediaType": { "type": "string", "enum": ["", "image"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "conversationId", "senderId", "senderName", "senderRole", "body", "mediaUrl", "mediaType", "createdAt"]
+    },
     "AiOutput": {
       "title": "AiOutput",
       "description": "Private saved output from the AI Lab",
@@ -136,6 +196,10 @@
       "schema": { "$ref": "#/entities/Post" },
       "description": "Public community feed posts, startup pitches, build logs, and theses."
     },
+    "/postMedia/{mediaId}": {
+      "schema": { "$ref": "#/entities/PostMedia" },
+      "description": "Immutable compressed image media referenced by public posts."
+    },
     "/posts/{postId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/Comment" },
       "description": "Comments under a specific post."
@@ -147,6 +211,14 @@
     "/connections/{connectionId}": {
       "schema": { "$ref": "#/entities/Connection" },
       "description": "Connection requests visible strictly to sender and recipient."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Direct messaging conversations accessible strictly to the two participants."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages belonging to a direct conversation, gated by parent participant check."
     },
     "/aiOutputs/{outputId}": {
       "schema": { "$ref": "#/entities/AiOutput" },

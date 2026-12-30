@@ -8,7 +8,17 @@ export type ConnectionStatus = 'pending' | 'accepted' | 'declined';
 
 export type AiLabMode = 'roast' | 'mashup' | 'decode';
 
-export type AppView = 'feed' | 'pitches' | 'people' | 'ai-lab' | 'analytics' | 'connections' | 'profile';
+export type AppView =
+  | 'feed'
+  | 'pitches'
+  | 'messages'
+  | 'people'
+  | 'ai-lab'
+  | 'analytics'
+  | 'connections'
+  | 'profile';
+
+export type MediaType = '' | 'image' | 'video';
 
 export interface CategoryMetric {
   category: PostCategory;
@@ -104,6 +114,9 @@ export interface FeedPost {
   fundingTarget: string;
   traction: string;
   imageUrl: string;
+  mediaUrl?: string;
+  mediaType?: MediaType;
+  hasMediaBlob?: boolean;
   likesCount: number;
   commentsCount: number;
   createdAtMs: number;
@@ -113,6 +126,48 @@ export interface FeedPost {
   sourceName?: string;
   originalPoster?: string;
   discoveredAtMs?: number;
+}
+
+export interface PostMediaRecord {
+  mediaId: string;
+  postId: string;
+  authorId: string;
+  visibility: 'public';
+  mimeType: string;
+  dataUrl: string;
+  createdAtMs: number;
+}
+
+export interface ChatConversation {
+  conversationId: string;
+  participantIds: string[];
+  participantAId: string;
+  participantBId: string;
+  participantAName: string;
+  participantARole: UserRole;
+  participantAAvatarUrl: string;
+  participantBName: string;
+  participantBRole: UserRole;
+  participantBAvatarUrl: string;
+  lastMessageText: string;
+  lastMessageSenderId: string;
+  lastMessageAtMs: number;
+  unreadForA: number;
+  unreadForB: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface ChatMessage {
+  messageId: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: UserRole;
+  body: string;
+  mediaUrl: string;
+  mediaType: '' | 'image';
+  createdAtMs: number;
 }
 
 export interface AgentSyncStatus {

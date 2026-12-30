@@ -1,26 +1,35 @@
-import { useEffect, useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Image as ImageIcon, Link2, Sparkles, Trash2, Upload, Video, X } from 'lucide-react';
 import { parseTagsInput, validatePostPayload } from '../utils/platformLogic';
+import { compressImageFile, resolveMedia } from '../utils/mediaUtils';
 import { runReplyWingman } from '../services/aiClient';
-import type { FundingStage, PostCategory, UserRole } from '../types/platform';
+import type { FundingStage, MediaType, PostCategory, UserRole } from '../types/platform';
+
+export interface PublishPostPayload {
+  category: PostCategory;
+  title: string;
+  body: string;
+  codeSnippet: string;
+  tags: string[];
+  stage: FundingStage;
+  fundingTarget: string;
+  traction: string;
+  imageUrl: string;
+  mediaUrl: string;
+  mediaType: MediaType;
+  mediaBlobDataUrl?: string;
+  mediaBlobMimeType?: 'image/jpeg' | 'image/webp' | 'image/png';
+}
 
 interface ComposerModalProps {
   open: boolean;
   defaultCategory?: PostCategory;
+  initialMediaTab?: 'none' | 'upload' | 'link';
   prefill?: { title?: string; body?: string; category?: PostCategory; tags?: string } | null;
   currentUserRole: UserRole;
+  isSignedIn: boolean;
   onClose: () => void;
-  onPublish: (payload: {
-    category: PostCategory;
-    title: string;
-    body: string;
-    codeSnippet: string;
-    tags: string[];
-    stage: FundingStage;
-    fundingTarget: string;
-    traction: string;
-    imageUrl: string;
-  }) => Promise<void>;
+  onPublish: (payload: PublishPostPayload) => Promise<void>;
 }
 
 const CATEGORIES: { value: PostCategory; label: string }[] = [
@@ -35,8 +44,10 @@ const STAGES: FundingStage[] = ['Idea', 'Pre-Seed', 'Seed', 'Series A'];
 export function ComposerModal({
   open,
   defaultCategory = 'pitch',
+  initialMediaTab = 'none',
   prefill,
   currentUserRole,
+  isSignedIn,
   onClose,
   onPublish,
 }: ComposerModalProps) {
@@ -48,9 +59,21 @@ export function ComposerModal({
   const [stage, setStage] = useState<FundingStage>('Pre-Seed');
   const [fundingTarget, setFundingTarget] = useState('');
   const [traction, setTraction] = useState('');
+
+  // Media attachment state
+  const [mediaTab, setMediaTab] = useState<'none' | 'upload' | 'link'>(initialMediaTab);
+  const [mediaUrlInput, setMediaUrlInput] = useState('');
+  const [uploadedImageDataUrl, setUploadedImageDataUrl] = useState('');
+  const [uploadedImageMime, setUploadedImageMime] = useState<'image/jpeg' | 'image/webp' | 'image/png'>('image/jpeg');
+  const [uploadedSizeLabel, setUploadedSizeLabel] = useState('');
+  const [localVideoObjectUrl, setLocalVideoObjectUrl] = useState('');
+  const [mediaProcessing, setMediaProcessing] = useState(false);
+
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [polishing, setPolishing] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -61,10 +84,79 @@ export function ComposerModal({
     setCodeSnippet('');
     setFundingTarget('');
     setTraction('');
+    setMediaTab(initialMediaTab);
+    setMediaUrlInput('');
+    setUploadedImageDataUrl('');
+    setUploadedSizeLabel('');
+    setLocalVideoObjectUrl('');
     setError('');
-  }, [open, defaultCategory, prefill]);
+  }, [open, defaultCategory, initialMediaTab, prefill]);
 
   if (!open) return null;
+
+  const clearMedia = () => {
+    if (localVideoObjectUrl) {
+      URL.revokeObjectURL(localVideoObjectUrl);
+    }
+    setUploadedImageDataUrl('');
+    setUploadedSizeLabel('');
+    setLocalVideoObjectUrl('');
+    setMediaUrlInput('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+
+    if (file.type.startsWith('image/')) {
+      setMediaProcessing(true);
+      try {
+        const compressed = await compressImageFile(file);
+        if (localVideoObjectUrl) URL.revokeObjectURL(localVideoObjectUrl);
+        setLocalVideoObjectUrl('');
+        setMediaUrlInput('');
+        setUploadedImageDataUrl(compressed.dataUrl);
+        setUploadedImageMime(compressed.mimeType);
+        setUploadedSizeLabel(`${Math.max(1, Math.round(compressed.sizeBytes / 1024))} KB`);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to attach this image.');
+      } finally {
+        setMediaProcessing(false);
+      }
+      return;
+    }
+
+    if (file.type.startsWith('video/')) {
+      if (isSignedIn) {
+        setError(
+          'For cloud-synced videos, paste a YouTube, Vimeo, Loom, or direct MP4 URL in the Link tab.',
+        );
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        return;
+      }
+      if (file.size > 20 * 1024 * 1024) {
+        setError('Local video preview must be under 20 MB.');
+        return;
+      }
+      if (localVideoObjectUrl) URL.revokeObjectURL(localVideoObjectUrl);
+      const url = URL.createObjectURL(file);
+      setUploadedImageDataUrl('');
+      setUploadedSizeLabel(`${(file.size / (1024 * 1024)).toFixed(1)} MB video`);
+      setMediaUrlInput('');
+      setLocalVideoObjectUrl(url);
+      return;
+    }
+
+    setError('Supported files: JPG, PNG, WebP, GIF images, or MP4/WebM videos.');
+  };
+
+  const activePreviewUrl = uploadedImageDataUrl || localVideoObjectUrl || mediaUrlInput.trim();
+  const previewMedia = resolveMedia(
+    activePreviewUrl,
+    localVideoObjectUrl ? 'video' : uploadedImageDataUrl ? 'image' : undefined,
+  );
 
   const handlePolishWithAi = async () => {
     if (body.trim().length < 6) {
@@ -103,6 +195,37 @@ export function ComposerModal({
       setError(validation.error || 'Please review your post.');
       return;
     }
+
+    const cleanUrl = mediaUrlInput.trim();
+    if (cleanUrl && !uploadedImageDataUrl && !localVideoObjectUrl) {
+      if (!/^https?:\/\//i.test(cleanUrl)) {
+        setError('Media link must start with https:// or http://.');
+        return;
+      }
+      if (cleanUrl.length > 500) {
+        setError('Media link must be 500 characters or fewer.');
+        return;
+      }
+    }
+
+    let finalMediaType: MediaType = '';
+    let finalMediaUrl = '';
+    let finalImageUrl = '';
+
+    if (uploadedImageDataUrl) {
+      finalMediaType = 'image';
+      finalImageUrl = uploadedImageDataUrl;
+      finalMediaUrl = uploadedImageDataUrl;
+    } else if (localVideoObjectUrl) {
+      finalMediaType = 'video';
+      finalMediaUrl = localVideoObjectUrl;
+    } else if (cleanUrl) {
+      const resolved = resolveMedia(cleanUrl);
+      finalMediaType = resolved.kind === 'video' || resolved.kind === 'embed' ? 'video' : 'image';
+      finalMediaUrl = cleanUrl;
+      finalImageUrl = finalMediaType === 'image' ? cleanUrl : '';
+    }
+
     setError('');
     setSubmitting(true);
     try {
@@ -115,7 +238,11 @@ export function ComposerModal({
         stage: effectiveStage,
         fundingTarget: category === 'pitch' ? fundingTarget.trim() : '',
         traction: category === 'pitch' ? traction.trim() : '',
-        imageUrl: '',
+        imageUrl: finalImageUrl,
+        mediaUrl: finalMediaUrl,
+        mediaType: finalMediaType,
+        mediaBlobDataUrl: uploadedImageDataUrl || undefined,
+        mediaBlobMimeType: uploadedImageDataUrl ? uploadedImageMime : undefined,
       });
       onClose();
     } catch (err) {
@@ -203,12 +330,141 @@ export function ComposerModal({
             </div>
             <textarea
               id="post-body"
-              rows={5}
+              rows={4}
               value={body}
               onChange={(e) => setBody(e.target.value)}
               placeholder="Explain the problem, what you built or learned, and the kind of feedback or intros you want..."
               className="w-full px-4 py-3 text-sm rounded-xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none resize-y transition-all"
             />
+          </div>
+
+          {/* Media Attachment Panel */}
+          <div className="rounded-2xl bg-[#F5F5F7] p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#0B0B0B]">Attach Media (Optional)</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setMediaTab(mediaTab === 'upload' ? 'none' : 'upload')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold transition-all cursor-pointer ${
+                    mediaTab === 'upload'
+                      ? 'bg-[#0B0B0B] text-white shadow-rupal-xs'
+                      : 'bg-white text-zinc-700 hover:text-[#0B0B0B]'
+                  }`}
+                >
+                  <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Upload</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMediaTab(mediaTab === 'link' ? 'none' : 'link')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold transition-all cursor-pointer ${
+                    mediaTab === 'link'
+                      ? 'bg-[#0B0B0B] text-white shadow-rupal-xs'
+                      : 'bg-white text-zinc-700 hover:text-[#0B0B0B]'
+                  }`}
+                >
+                  <Video className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Video / URL</span>
+                </button>
+              </div>
+            </div>
+
+            {mediaTab === 'upload' && (
+              <div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={isSignedIn ? 'image/*' : 'image/*,video/*'}
+                  onChange={handleFileChange}
+                  className="hidden"
+                  id="post-media-file"
+                />
+                <label
+                  htmlFor="post-media-file"
+                  className="flex flex-col items-center justify-center gap-1.5 py-5 px-4 rounded-2xl bg-white shadow-rupal-xs hover:shadow-rupal-sm transition-all cursor-pointer text-center"
+                >
+                  <Upload className="w-5 h-5 text-[#B3001B]" aria-hidden="true" />
+                  <span className="text-xs font-semibold text-[#0B0B0B]">
+                    {mediaProcessing
+                      ? 'Optimizing image...'
+                      : isSignedIn
+                        ? 'Choose a photo from your device'
+                        : 'Choose a photo or short video'}
+                  </span>
+                  <span className="text-[11px] text-zinc-500">
+                    {isSignedIn
+                      ? 'JPG, PNG, WebP · Auto-compressed for fast loading'
+                      : 'Photos (auto-compressed) or MP4/WebM preview'}
+                  </span>
+                </label>
+              </div>
+            )}
+
+            {mediaTab === 'link' && (
+              <div className="relative">
+                <Link2 className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="url"
+                  value={mediaUrlInput}
+                  onChange={(e) => {
+                    setUploadedImageDataUrl('');
+                    if (localVideoObjectUrl) URL.revokeObjectURL(localVideoObjectUrl);
+                    setLocalVideoObjectUrl('');
+                    setMediaUrlInput(e.target.value);
+                  }}
+                  placeholder="Paste YouTube, Vimeo, Loom, MP4, or image URL..."
+                  aria-label="Media URL"
+                  className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-white shadow-rupal-xs outline-none transition-all"
+                />
+              </div>
+            )}
+
+            {previewMedia.kind !== 'none' && (
+              <div className="relative rounded-2xl overflow-hidden bg-[#0B0B0B] shadow-rupal-xs">
+                {previewMedia.kind === 'image' && (
+                  <img
+                    src={previewMedia.src}
+                    alt="Attachment preview"
+                    className="w-full max-h-[220px] object-cover"
+                  />
+                )}
+                {previewMedia.kind === 'video' && (
+                  <video
+                    src={previewMedia.src}
+                    controls
+                    playsInline
+                    className="w-full max-h-[220px] bg-[#0B0B0B]"
+                  />
+                )}
+                {previewMedia.kind === 'embed' && (
+                  <div className="aspect-[16/9] w-full">
+                    <iframe
+                      src={previewMedia.src}
+                      title="Embedded video preview"
+                      className="w-full h-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  </div>
+                )}
+                <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                  {uploadedSizeLabel && (
+                    <span className="px-2.5 py-1 rounded-full bg-[#0B0B0B]/80 text-white text-[10px] font-semibold">
+                      {uploadedSizeLabel}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={clearMedia}
+                    aria-label="Remove attached media"
+                    className="p-1.5 rounded-full bg-[#0B0B0B]/85 text-white hover:bg-[#B3001B] transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {category === 'pitch' && (
@@ -305,7 +561,7 @@ export function ComposerModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || mediaProcessing}
               className="px-6 py-2.5 text-xs font-semibold bg-[#B3001B] text-white rounded-xl shadow-rupal-crimson hover:bg-[#900016] transition-all cursor-pointer disabled:opacity-50"
             >
               {submitting ? 'Publishing...' : 'Publish Post'}

@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  ArrowUp,
   BarChart3,
   Flame,
   Home,
   LogIn,
   LogOut,
+  MessageCircle,
   Plus,
+  RefreshCw,
   Rocket,
   Search,
   Sparkles,
@@ -35,17 +38,23 @@ import {
   createCloudPost,
   deleteCloudAiOutput,
   deleteCloudConnection,
+  ensureCloudConversation,
   ensureUserProfileAndAccount,
+  fetchPostMediaByIds,
+  markCloudConversationRead,
   respondCloudConnection,
   saveBookmarksCloud,
   saveCloudAiOutput,
+  sendCloudChatMessage,
   subscribeCloudMembers,
   subscribeCloudPosts,
+  subscribeConversationMessages,
   subscribeOwnProfile,
   subscribePostComments,
   subscribePrivateAccount,
   subscribeUserAiOutputs,
   subscribeUserConnections,
+  subscribeUserConversations,
   subscribeUserLikeForPost,
   toggleCloudLike,
   updateCloudProfile,
@@ -53,19 +62,24 @@ import {
 import {
   computeCommunityStats,
   filterPosts,
+  filterPostsByRole,
   getConnectionStateForMember,
+  getUnreadMessagesCount,
   makeConnectionId,
+  makeConversationId,
   makeSafeId,
+  rankFeedAlgorithmically,
   ROLE_LABELS,
 } from './utils/platformLogic';
 import { BrandMark } from './components/BrandMark';
 import { Avatar } from './components/Avatar';
 import { PostCard } from './components/PostCard';
-import { ComposerModal } from './components/ComposerModal';
+import { ComposerModal, type PublishPostPayload } from './components/ComposerModal';
 import { AiLabView } from './components/AiLabView';
 import { PeopleView } from './components/PeopleView';
 import { PitchesView } from './components/PitchesView';
 import { ConnectionsView } from './components/ConnectionsView';
+import { MessagesView } from './components/MessagesView';
 import { RoastModal } from './components/RoastModal';
 import { AuthPage } from './components/AuthPage';
 import { OnboardingPage } from './components/OnboardingPage';
@@ -80,9 +94,10 @@ import type {
   AiLabMode,
   AiLabRecord,
   AppView,
+  ChatConversation,
+  ChatMessage,
   ConnectionRecord,
   FeedPost,
-  FundingStage,
   MemberProfile,
   OnboardingPreferences,
   PostCategory,
@@ -108,12 +123,22 @@ const GUEST_PROFILE: MemberProfile = {
   updatedAtMs: Date.now(),
 };
 
-const NAV_ITEMS: { id: AppView; label: string; shortLabel?: string; icon: typeof Home }[] = [
+const SIDEBAR_NAV_ITEMS: { id: AppView; label: string; shortLabel?: string; icon: typeof Home }[] = [
   { id: 'feed', label: 'Feed', icon: Home },
   { id: 'pitches', label: 'Pitches', icon: Rocket },
+  { id: 'messages', label: 'Messages', shortLabel: 'Chat', icon: MessageCircle },
   { id: 'people', label: 'People', icon: Users },
   { id: 'ai-lab', label: 'AI Lab', shortLabel: 'AI Lab', icon: Sparkles },
   { id: 'analytics', label: 'Analytics', shortLabel: 'Stats', icon: BarChart3 },
+  { id: 'connections', label: 'Network', icon: UserCheck },
+];
+
+const MOBILE_NAV_ITEMS: { id: AppView; label: string; shortLabel?: string; icon: typeof Home }[] = [
+  { id: 'feed', label: 'Feed', icon: Home },
+  { id: 'pitches', label: 'Pitches', icon: Rocket },
+  { id: 'messages', label: 'Chat', shortLabel: 'Chat', icon: MessageCircle },
+  { id: 'people', label: 'People', icon: Users },
+  { id: 'ai-lab', label: 'AI Lab', shortLabel: 'AI Lab', icon: Sparkles },
   { id: 'connections', label: 'Network', icon: UserCheck },
 ];
 
@@ -126,9 +151,18 @@ const FEED_TABS: { value: PostCategory | 'all' | 'web'; label: string; shortLabe
   { value: 'web', label: 'Ecosystem', shortLabel: 'Pulse' },
 ];
 
+const ROLE_FILTER_CHIPS: { value: UserRole | 'entrepreneur' | 'all'; label: string }[] = [
+  { value: 'all', label: 'All Voices' },
+  { value: 'founder', label: 'Founders' },
+  { value: 'investor', label: 'Investors' },
+  { value: 'entrepreneur', label: 'Entrepreneurs' },
+  { value: 'beginner', label: 'Beginners' },
+];
+
 const VIEW_TITLES: Record<AppView, string> = {
   feed: 'Community',
   pitches: 'Pitches & Joints',
+  messages: 'Messages',
   people: 'People',
   'ai-lab': 'AI Lab',
   analytics: 'Analytics',
@@ -139,7 +173,54 @@ const VIEW_TITLES: Record<AppView, string> = {
 const LOCAL_KEY = 'core_joint_guest_state_v1';
 const WEB_REACTIONS_KEY = 'core_joint_web_reactions_v1';
 const ONBOARDING_KEY = 'core_joint_onboarded_v1';
+const PREFS_KEY = 'core_joint_prefs_v1';
 const POST_REACTIONS_KEY = 'core_joint_post_reactions_v1';
+const FEED_CURSOR_PREFIX = 'core_joint_feed_cursor_v1_';
+const GUEST_CHAT_KEY = 'core_joint_guest_chat_v1';
+const INITIAL_VISIBLE_POSTS = 10;
+const LOAD_MORE_STEP = 8;
+
+function readSavedCursor(userId: string): number {
+  try {
+    const raw = window.localStorage.getItem(`${FEED_CURSOR_PREFIX}${userId}`);
+    const parsed = raw ? Number(raw) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeSavedCursor(userId: string, ms: number) {
+  if (!userId || ms <= 0) return;
+  try {
+    const prev = readSavedCursor(userId);
+    if (ms > prev) {
+      window.localStorage.setItem(`${FEED_CURSOR_PREFIX}${userId}`, String(ms));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function readGuestChat(): {
+  conversations: ChatConversation[];
+  messagesByConv: Record<string, ChatMessage[]>;
+} {
+  try {
+    const raw = window.localStorage.getItem(GUEST_CHAT_KEY);
+    if (!raw) return { conversations: [], messagesByConv: {} };
+    const parsed = JSON.parse(raw) as {
+      conversations?: ChatConversation[];
+      messagesByConv?: Record<string, ChatMessage[]>;
+    };
+    return {
+      conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
+      messagesByConv: parsed.messagesByConv && typeof parsed.messagesByConv === 'object' ? parsed.messagesByConv : {},
+    };
+  } catch {
+    return { conversations: [], messagesByConv: {} };
+  }
+}
 
 function readGuestState(): {
   profile?: MemberProfile;
@@ -176,10 +257,30 @@ export default function App() {
     }
   });
   const [showAuthPage, setShowAuthPage] = useState<boolean>(() => initialViewParam === 'auth');
-  const [onboardingInterests, setOnboardingInterests] = useState<string[]>([
-    'Joint Ventures',
-    'SaaS & DevTools',
-  ]);
+  const [onboardingInterests, setOnboardingInterests] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(PREFS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<OnboardingPreferences>;
+        if (Array.isArray(parsed.interests) && parsed.interests.length > 0) return parsed.interests;
+      }
+    } catch {
+      // ignore
+    }
+    return ['Joint Ventures', 'SaaS & DevTools'];
+  });
+  const [onboardingPersona, setOnboardingPersona] = useState<string>(() => {
+    try {
+      const raw = window.localStorage.getItem(PREFS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<OnboardingPreferences>;
+        if (typeof parsed.personaLabel === 'string') return parsed.personaLabel;
+      }
+    } catch {
+      // ignore
+    }
+    return '';
+  });
 
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -188,6 +289,7 @@ export default function App() {
   const [activeView, setActiveView] = useState<AppView>(() => {
     if (
       initialViewParam === 'pitches' ||
+      initialViewParam === 'messages' ||
       initialViewParam === 'people' ||
       initialViewParam === 'ai-lab' ||
       initialViewParam === 'analytics' ||
@@ -202,10 +304,20 @@ export default function App() {
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
 
   const [feedCategory, setFeedCategory] = useState<PostCategory | 'all' | 'web'>('all');
+  const [feedRoleFilter, setFeedRoleFilter] = useState<UserRole | 'entrepreneur' | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_POSTS);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [isScrolledDown, setIsScrolledDown] = useState(false);
+  const [isRefreshingFeed, setIsRefreshingFeed] = useState(false);
+  const [feedBaselineMs, setFeedBaselineMs] = useState<number>(() => readSavedCursor(GUEST_PROFILE.userId));
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const lastEndSyncMsRef = useRef<number>(0);
 
   const [profile, setProfile] = useState<MemberProfile>(GUEST_PROFILE);
   const [posts, setPosts] = useState<FeedPost[]>(SEED_POSTS);
+  const [postMediaMap, setPostMediaMap] = useState<Record<string, string>>({});
+  const fetchedMediaIdsRef = useRef<Set<string>>(new Set());
   const [webPosts, setWebPosts] = useState<FeedPost[]>([]);
   const [webLikedIds, setWebLikedIds] = useState<string[]>(() => {
     try {
@@ -236,8 +348,19 @@ export default function App() {
   const [connections, setConnections] = useState<ConnectionRecord[]>(SEED_CONNECTIONS);
   const [aiHistory, setAiHistory] = useState<AiLabRecord[]>(SEED_AI_HISTORY);
 
+  // Direct messaging state (Firestore cloud + localStorage fallback for guest & seed threads)
+  const [cloudConversations, setCloudConversations] = useState<ChatConversation[]>([]);
+  const [localConversations, setLocalConversations] = useState<ChatConversation[]>(
+    () => readGuestChat().conversations,
+  );
+  const [chatMessagesByConv, setChatMessagesByConv] = useState<Record<string, ChatMessage[]>>(
+    () => readGuestChat().messagesByConv,
+  );
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerCategory, setComposerCategory] = useState<PostCategory>('pitch');
+  const [composerMediaTab, setComposerMediaTab] = useState<'none' | 'upload' | 'link'>('none');
   const [composerPrefill, setComposerPrefill] = useState<{
     title?: string;
     body?: string;
@@ -331,15 +454,39 @@ export default function App() {
     if (saved.aiHistory) setAiHistory(saved.aiHistory);
   }, []);
 
-  // Persist guest preview state locally when signed out
+  // Persist local guest chat threads & messages across reloads (never writes cloud threads)
+  useEffect(() => {
+    try {
+      const localIds = new Set(localConversations.map((c) => c.conversationId));
+      const localMsgs: Record<string, ChatMessage[]> = {};
+      for (const [cid, list] of Object.entries(chatMessagesByConv)) {
+        if (localIds.has(cid)) localMsgs[cid] = list;
+      }
+      window.localStorage.setItem(
+        GUEST_CHAT_KEY,
+        JSON.stringify({ conversations: localConversations, messagesByConv: localMsgs }),
+      );
+    } catch {
+      // ignore quota issues
+    }
+  }, [localConversations, chatMessagesByConv]);
+
+  // Persist guest preview state locally when signed out (strip transient blob: video URLs)
   useEffect(() => {
     if (!authReady || firebaseUser) return;
     try {
+      const safePosts = posts.map((p) => {
+        const cleanMedia = p.mediaUrl && p.mediaUrl.startsWith('blob:') ? '' : p.mediaUrl;
+        const cleanImg = p.imageUrl && p.imageUrl.startsWith('blob:') ? '' : p.imageUrl;
+        return cleanMedia === p.mediaUrl && cleanImg === p.imageUrl
+          ? p
+          : { ...p, mediaUrl: cleanMedia, imageUrl: cleanImg, mediaType: cleanMedia ? p.mediaType : '' };
+      });
       window.localStorage.setItem(
         LOCAL_KEY,
         JSON.stringify({
           profile,
-          posts,
+          posts: safePosts,
           comments: commentsByPost,
           likedIds,
           bookmarkedIds,
@@ -379,6 +526,7 @@ export default function App() {
         setProfile(userProf);
         setBookmarkedIds(bookmarkedPostIds);
         setProfileReadyUid(user.uid);
+        setFeedBaselineMs(readSavedCursor(user.uid));
         setShowAuthPage(false);
         if (isNewUser) {
           showNotice(`Welcome to Core Joint, ${userProf.displayName}. Real-time sync is active.`);
@@ -446,6 +594,14 @@ export default function App() {
       handleStreamError('AI history'),
     );
 
+    const unsubConversations = subscribeUserConversations(
+      uid,
+      (cloudConvos) => {
+        setCloudConversations(cloudConvos);
+      },
+      handleStreamError('messages'),
+    );
+
     return () => {
       unsubPosts();
       unsubMembers();
@@ -453,8 +609,61 @@ export default function App() {
       unsubPrivate();
       unsubConnections();
       unsubAi();
+      unsubConversations();
     };
   }, [authReady, firebaseUser?.uid, profileReadyUid]);
+
+  // Real-time messages listener for the active cloud conversation
+  useEffect(() => {
+    if (
+      !authReady ||
+      !firebaseUser?.uid ||
+      profileReadyUid !== firebaseUser.uid ||
+      !activeConversationId
+    ) {
+      return;
+    }
+    const isCloudConvo = cloudConversations.some((c) => c.conversationId === activeConversationId);
+    if (!isCloudConvo) return;
+
+    const activeConvo = cloudConversations.find((c) => c.conversationId === activeConversationId);
+    if (activeConvo) {
+      markCloudConversationRead(activeConvo, firebaseUser.uid);
+    }
+
+    const unsub = subscribeConversationMessages(
+      activeConversationId,
+      (msgs) => {
+        setChatMessagesByConv((prev) => ({ ...prev, [activeConversationId]: msgs }));
+      },
+      () => showNotice('Live chat sync interrupted.', 'error'),
+    );
+    return unsub;
+  }, [authReady, firebaseUser?.uid, profileReadyUid, activeConversationId, cloudConversations]);
+
+  // Batch-load immutable compressed image blobs for cloud posts that have attached media
+  useEffect(() => {
+    const missing = posts
+      .filter(
+        (p) =>
+          p.source === 'cloud' &&
+          p.hasMediaBlob &&
+          !postMediaMap[p.postId] &&
+          !fetchedMediaIdsRef.current.has(p.postId),
+      )
+      .map((p) => p.postId);
+    if (missing.length === 0) return;
+
+    for (const id of missing) fetchedMediaIdsRef.current.add(id);
+    let active = true;
+    fetchPostMediaByIds(missing).then((loaded) => {
+      if (!active || Object.keys(loaded).length === 0) return;
+      setPostMediaMap((prev) => ({ ...prev, ...loaded }));
+    });
+    return () => {
+      active = false;
+    };
+  }, [posts, postMediaMap]);
 
   // Real-time comment listeners for expanded cloud posts
   const expandedKey = expandedCloudPostIds.slice().sort().join(',');
@@ -531,27 +740,132 @@ export default function App() {
     [likedIds, webLikedIds],
   );
 
+  const allConversations = useMemo<ChatConversation[]>(() => {
+    const merged = new Map<string, ChatConversation>();
+    for (const c of localConversations) merged.set(c.conversationId, c);
+    for (const c of cloudConversations) merged.set(c.conversationId, c);
+    return Array.from(merged.values()).sort((a, b) => b.lastMessageAtMs - a.lastMessageAtMs);
+  }, [localConversations, cloudConversations]);
+
+  const unreadMessagesCount = useMemo(
+    () => getUnreadMessagesCount(allConversations, profile.userId),
+    [allConversations, profile.userId],
+  );
+
   const stats = useMemo(
     () => computeCommunityStats(allPosts, members, connections, profile.userId),
     [allPosts, members, connections, profile.userId],
   );
 
-  const filteredFeed = useMemo(() => {
-    const list = filterPosts(allPosts, feedCategory, searchQuery);
-    // In the main "All" view (without search), show community posts first + a light touch of ecosystem threads
-    if (feedCategory === 'all' && !searchQuery.trim()) {
-      const community = list.filter((p) => p.source !== 'web');
-      const ecosystem = list.filter((p) => p.source === 'web').slice(0, 4);
-      return [...community, ...ecosystem];
+  const { ranked: rankedFeed, unseenIds } = useMemo(() => {
+    const byCategory = filterPosts(allPosts, feedCategory, searchQuery);
+    const byRole = filterPostsByRole(byCategory, feedRoleFilter);
+    return rankFeedAlgorithmically(byRole, {
+      userRole: profile.role,
+      personaLabel: onboardingPersona,
+      interests: onboardingInterests,
+      lastViewedPostMs: feedBaselineMs,
+    });
+  }, [allPosts, feedCategory, feedRoleFilter, searchQuery, profile.role, onboardingPersona, onboardingInterests, feedBaselineMs]);
+
+  const visibleFeed = useMemo(
+    () => rankedFeed.slice(0, visibleCount),
+    [rankedFeed, visibleCount],
+  );
+  const hasMoreFeed = visibleCount < rankedFeed.length;
+
+  // Reset visible slice when user switches feed tabs, role filter, or search query
+  useEffect(() => {
+    setVisibleCount(INITIAL_VISIBLE_POSTS);
+  }, [feedCategory, feedRoleFilter, searchQuery]);
+
+  // Persist highest seen post timestamp after initial feed load so subsequent visits float newer posts to top
+  useEffect(() => {
+    if (allPosts.length === 0) return;
+    const latestMs = allPosts.reduce((max, p) => Math.max(max, p.createdAtMs || 0), 0);
+    if (latestMs > 0 && readSavedCursor(profile.userId) === 0) {
+      writeSavedCursor(profile.userId, latestMs);
     }
-    return list;
-  }, [allPosts, feedCategory, searchQuery]);
+  }, [allPosts, profile.userId]);
+
+  // Track scroll depth to surface "Jump to top" banner for newly arrived posts
+  useEffect(() => {
+    const onScroll = () => setIsScrolledDown(window.scrollY > 360);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Endless scroll IntersectionObserver: expands window smoothly and pulls fresh ecosystem items near the end
+  useEffect(() => {
+    if (showOnboarding || showAuthPage || activeView !== 'feed' || rankedFeed.length === 0) return;
+    const el = sentinelRef.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        if (visibleCount < rankedFeed.length) {
+          setIsLoadingMore(true);
+          window.setTimeout(() => {
+            setVisibleCount((prev) => Math.min(prev + LOAD_MORE_STEP, rankedFeed.length));
+            setIsLoadingMore(false);
+          }, 160);
+        }
+        // Soft background refresh when user scrolls near the bottom
+        const now = Date.now();
+        if (
+          visibleCount >= rankedFeed.length - 3 &&
+          now - lastEndSyncMsRef.current > 15_000
+        ) {
+          lastEndSyncMsRef.current = now;
+          triggerAgentSync()
+            .then((res) => {
+              if (res.posts.length > 0) setWebPosts(res.posts);
+            })
+            .catch(() => {
+              // stay silent on network flakiness
+            });
+        }
+      },
+      { rootMargin: '420px' },
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [showOnboarding, showAuthPage, activeView, visibleCount, rankedFeed.length]);
+
+  const handleCatchUpFeed = () => {
+    const latestMs = allPosts.reduce((max, p) => Math.max(max, p.createdAtMs || 0), 0);
+    if (latestMs > 0) {
+      writeSavedCursor(profile.userId, latestMs);
+      setFeedBaselineMs(latestMs);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleManualFeedRefresh = async () => {
+    setIsRefreshingFeed(true);
+    try {
+      const res = await triggerAgentSync();
+      if (res.posts.length > 0) {
+        setWebPosts(res.posts);
+        showNotice(`Synced ${res.posts.length} live ecosystem posts.`);
+      } else {
+        showNotice('Feed is up to date.');
+      }
+    } catch {
+      showNotice('Feed is up to date.');
+    } finally {
+      setIsRefreshingFeed(false);
+    }
+  };
 
   const featuredPitch = useMemo(() => {
     const pitches = allPosts.filter((p) => p.category === 'pitch');
-    const topFeedId = filteredFeed[0]?.postId;
+    const topFeedId = rankedFeed[0]?.postId;
     return pitches.find((p) => p.postId !== topFeedId) || pitches[0] || null;
-  }, [allPosts, filteredFeed]);
+  }, [allPosts, rankedFeed]);
 
   const suggestedMembers = useMemo(
     () =>
@@ -612,6 +926,12 @@ export default function App() {
     if (prefs) {
       preferredRoleRef.current = prefs.role;
       setOnboardingInterests(prefs.interests);
+      setOnboardingPersona(prefs.personaLabel || '');
+      try {
+        window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      } catch {
+        // ignore storage errors
+      }
       setProfile((prev) => ({
         ...prev,
         role: prefs.role,
@@ -659,7 +979,10 @@ export default function App() {
     await signOutUser();
     setProfileReadyUid(null);
     setExpandedCloudPostIds([]);
+    setCloudConversations([]);
+    setActiveConversationId(null);
     setProfile(GUEST_PROFILE);
+    setFeedBaselineMs(readSavedCursor(GUEST_PROFILE.userId));
     setPosts(SEED_POSTS);
     setMembers(SEED_MEMBERS);
     setCommentsByPost(SEED_COMMENTS);
@@ -675,31 +998,27 @@ export default function App() {
   const handleOpenComposer = (
     category: PostCategory = 'pitch',
     prefill?: { title?: string; body?: string; category?: PostCategory; tags?: string } | null,
+    opts?: { initialMediaTab?: 'none' | 'upload' | 'link' },
   ) => {
     setComposerCategory(category);
     setComposerPrefill(prefill ?? null);
+    setComposerMediaTab(opts?.initialMediaTab ?? 'none');
     setComposerOpen(true);
   };
 
-  const handlePublishPost = async (payload: {
-    category: PostCategory;
-    title: string;
-    body: string;
-    codeSnippet: string;
-    tags: string[];
-    stage: FundingStage;
-    fundingTarget: string;
-    traction: string;
-    imageUrl: string;
-  }) => {
+  const handlePublishPost = async (payload: PublishPostPayload) => {
     if (firebaseUser) {
       const created = await createCloudPost(profile, payload);
+      if (payload.mediaBlobDataUrl) {
+        setPostMediaMap((prev) => ({ ...prev, [created.postId]: payload.mediaBlobDataUrl! }));
+      }
       setPosts((prev) =>
         prev.some((p) => p.postId === created.postId) ? prev : [created, ...prev],
       );
       showNotice('Published live to Core Joint.');
     } else {
       const now = Date.now();
+      const mediaSrc = payload.mediaBlobDataUrl || payload.mediaUrl || payload.imageUrl;
       const localPost: FeedPost = {
         postId: makeSafeId('local'),
         visibility: 'public',
@@ -716,7 +1035,10 @@ export default function App() {
         stage: payload.stage,
         fundingTarget: payload.fundingTarget,
         traction: payload.traction,
-        imageUrl: payload.imageUrl,
+        imageUrl: payload.mediaType === 'image' ? mediaSrc : payload.imageUrl,
+        mediaUrl: mediaSrc,
+        mediaType: payload.mediaType,
+        hasMediaBlob: Boolean(payload.mediaBlobDataUrl),
         likesCount: 0,
         commentsCount: 0,
         createdAtMs: now,
@@ -728,6 +1050,7 @@ export default function App() {
     }
     setActiveView('feed');
     setFeedCategory('all');
+    setFeedRoleFilter('all');
   };
 
   const handleToggleLike = async (post: FeedPost) => {
@@ -813,6 +1136,8 @@ export default function App() {
       fundingTarget: '',
       traction: '',
       imageUrl: '',
+      mediaUrl: '',
+      mediaType: '',
     });
   };
 
@@ -996,6 +1321,159 @@ export default function App() {
     setAiHistory((prev) => prev.filter((item) => item.outputId !== outputId));
   };
 
+  // Direct Messaging handlers
+  const handleStartConversation = async (target: MemberProfile) => {
+    if (target.userId === profile.userId) return;
+    const isSeedTarget = target.userId.startsWith('seed_');
+    if (firebaseUser && !isSeedTarget) {
+      try {
+        const convo = await ensureCloudConversation(profile, target);
+        setCloudConversations((prev) =>
+          prev.some((c) => c.conversationId === convo.conversationId) ? prev : [convo, ...prev],
+        );
+        setActiveConversationId(convo.conversationId);
+        setActiveView('messages');
+        return;
+      } catch (err) {
+        showNotice(err instanceof Error ? err.message : 'Unable to open chat.', 'error');
+        return;
+      }
+    }
+
+    const conversationId = makeConversationId(profile.userId, target.userId);
+    const existing = localConversations.find((c) => c.conversationId === conversationId);
+    if (!existing) {
+      const [partA, partB] =
+        profile.userId < target.userId ? [profile, target] : [target, profile];
+      const now = Date.now();
+      const created: ChatConversation = {
+        conversationId,
+        participantIds: [partA.userId, partB.userId],
+        participantAId: partA.userId,
+        participantBId: partB.userId,
+        participantAName: partA.displayName,
+        participantARole: partA.role,
+        participantAAvatarUrl: partA.avatarUrl,
+        participantBName: partB.displayName,
+        participantBRole: partB.role,
+        participantBAvatarUrl: partB.avatarUrl,
+        lastMessageText: '',
+        lastMessageSenderId: '',
+        lastMessageAtMs: now,
+        unreadForA: 0,
+        unreadForB: 0,
+        createdAtMs: now,
+        updatedAtMs: now,
+      };
+      setLocalConversations((prev) => [created, ...prev]);
+    }
+    setActiveConversationId(conversationId);
+    setActiveView('messages');
+    if (firebaseUser && isSeedTarget) {
+      showNotice('Started locally. Real-time cloud chat connects registered members.');
+    }
+  };
+
+  const handleMessageFromPost = async (post: FeedPost) => {
+    if (post.authorId === profile.userId || post.source === 'web') return;
+    const found = members.find((m) => m.userId === post.authorId);
+    if (found) {
+      await handleStartConversation(found);
+      return;
+    }
+    await handleStartConversation({
+      userId: post.authorId,
+      visibility: 'public',
+      displayName: post.authorName,
+      handle: post.authorName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18) || 'member',
+      role: post.authorRole,
+      headline: post.authorHeadline,
+      bio: '',
+      focus: post.tags[0] || 'Technology',
+      seeking: '',
+      offering: '',
+      location: '',
+      avatarUrl: post.authorAvatarUrl,
+      createdAtMs: post.createdAtMs,
+      updatedAtMs: post.updatedAtMs,
+    });
+  };
+
+  const handleMessageUserId = async (userId: string) => {
+    const found = members.find((m) => m.userId === userId);
+    if (found) {
+      await handleStartConversation(found);
+      return;
+    }
+    const conn = connections.find((c) => c.fromUserId === userId || c.toUserId === userId);
+    if (conn) {
+      const isFrom = conn.fromUserId === userId;
+      await handleStartConversation({
+        userId,
+        visibility: 'public',
+        displayName: isFrom ? conn.fromName : conn.toName,
+        handle: (isFrom ? conn.fromName : conn.toName).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18) || 'member',
+        role: isFrom ? conn.fromRole : conn.toRole,
+        headline: '',
+        bio: '',
+        focus: 'Core Joint',
+        seeking: '',
+        offering: '',
+        location: '',
+        avatarUrl: '',
+        createdAtMs: conn.createdAtMs,
+        updatedAtMs: conn.updatedAtMs,
+      });
+    }
+  };
+
+  const handleSendChatMessage = async (
+    convo: ChatConversation,
+    body: string,
+    mediaUrl: string,
+  ) => {
+    const isCloudConvo = cloudConversations.some((c) => c.conversationId === convo.conversationId);
+    if (firebaseUser && isCloudConvo) {
+      const sent = await sendCloudChatMessage(convo, profile, body, mediaUrl);
+      setChatMessagesByConv((prev) => {
+        const list = prev[convo.conversationId] || [];
+        if (list.some((m) => m.messageId === sent.messageId)) return prev;
+        return { ...prev, [convo.conversationId]: [...list, sent] };
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const localMsg: ChatMessage = {
+      messageId: makeSafeId('msg'),
+      conversationId: convo.conversationId,
+      senderId: profile.userId,
+      senderName: profile.displayName,
+      senderRole: profile.role,
+      body,
+      mediaUrl,
+      mediaType: mediaUrl ? 'image' : '',
+      createdAtMs: now,
+    };
+    setChatMessagesByConv((prev) => ({
+      ...prev,
+      [convo.conversationId]: [...(prev[convo.conversationId] || []), localMsg],
+    }));
+    setLocalConversations((prev) =>
+      prev.map((c) =>
+        c.conversationId === convo.conversationId
+          ? {
+              ...c,
+              lastMessageText: body || 'Shared an image',
+              lastMessageSenderId: profile.userId,
+              lastMessageAtMs: now,
+              updatedAtMs: now,
+            }
+          : c,
+      ),
+    );
+  };
+
   // Onboarding Page (shown on first visit or via ?view=onboarding / Profile)
   if (showOnboarding) {
     return (
@@ -1054,7 +1532,7 @@ export default function App() {
           </div>
 
           <nav aria-label="Primary" className="py-5 space-y-1.5">
-            {NAV_ITEMS.map((item) => {
+            {SIDEBAR_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = activeView === item.id;
               return (
@@ -1076,6 +1554,11 @@ export default function App() {
                   {item.id === 'connections' && stats.pendingIncoming > 0 && (
                     <span className="text-xs font-mono tabular-nums text-white/90">
                       {stats.pendingIncoming}
+                    </span>
+                  )}
+                  {item.id === 'messages' && unreadMessagesCount > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#B3001B] text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
+                      {unreadMessagesCount > 99 ? '99+' : unreadMessagesCount}
                     </span>
                   )}
                 </button>
@@ -1175,6 +1658,19 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setActiveView('analytics')}
+              aria-label="Open analytics"
+              className={`lg:hidden p-2 rounded-xl shrink-0 cursor-pointer transition-colors ${
+                activeView === 'analytics'
+                  ? 'bg-[#0B0B0B] text-white'
+                  : 'bg-[#F5F5F7] text-[#0B0B0B]'
+              }`}
+            >
+              <BarChart3 className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => handleOpenProfile(profile.userId)}
               aria-label="Open my profile"
               className="lg:hidden rounded-full shrink-0 cursor-pointer"
@@ -1224,37 +1720,75 @@ export default function App() {
                 <QuickComposerCard
                   profile={profile}
                   onQuickPost={handleQuickPost}
-                  onOpenFullComposer={(cat) => handleOpenComposer(cat)}
+                  onOpenFullComposer={(cat, opts) =>
+                    handleOpenComposer(cat, null, { initialMediaTab: opts?.initialMediaTab ?? 'none' })
+                  }
                 />
 
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center justify-between sm:justify-start gap-0.5 sm:gap-1 p-1 sm:p-1.5 bg-white rounded-2xl shadow-rupal-sm overflow-x-auto no-scrollbar w-full sm:w-auto sm:max-w-full">
-                    {FEED_TABS.map((tab) => (
+                {/* Category Tabs + Role-Voice Filter Row */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between sm:justify-start gap-0.5 sm:gap-1 p-1 sm:p-1.5 bg-white rounded-2xl shadow-rupal-sm overflow-x-auto no-scrollbar w-full sm:w-auto sm:max-w-full">
+                      {FEED_TABS.map((tab) => (
+                        <button
+                          key={tab.value}
+                          type="button"
+                          onClick={() => setFeedCategory(tab.value)}
+                          className={`px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                            feedCategory === tab.value
+                              ? 'bg-[#0B0B0B] text-white shadow-rupal-sm'
+                              : 'text-zinc-600 hover:text-[#0B0B0B]'
+                          }`}
+                        >
+                          {tab.shortLabel ? (
+                            <>
+                              <span className="sm:hidden">{tab.shortLabel}</span>
+                              <span className="hidden sm:inline">{tab.label}</span>
+                            </>
+                          ) : (
+                            tab.label
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="hidden sm:block text-xs font-medium text-zinc-500 tabular-nums whitespace-nowrap">
+                      {rankedFeed.length} {rankedFeed.length === 1 ? 'post' : 'posts'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    {ROLE_FILTER_CHIPS.map((chip) => (
                       <button
-                        key={tab.value}
+                        key={chip.value}
                         type="button"
-                        onClick={() => setFeedCategory(tab.value)}
-                        className={`px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                          feedCategory === tab.value
-                            ? 'bg-[#0B0B0B] text-white shadow-rupal-sm'
-                            : 'text-zinc-600 hover:text-[#0B0B0B]'
+                        onClick={() => setFeedRoleFilter(chip.value)}
+                        className={`px-3 py-1.5 text-[11px] font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                          feedRoleFilter === chip.value
+                            ? 'bg-[#B3001B] text-white shadow-rupal-crimson'
+                            : 'bg-white text-zinc-600 shadow-rupal-xs hover:text-[#0B0B0B]'
                         }`}
                       >
-                        {tab.shortLabel ? (
-                          <>
-                            <span className="sm:hidden">{tab.shortLabel}</span>
-                            <span className="hidden sm:inline">{tab.label}</span>
-                          </>
-                        ) : (
-                          tab.label
-                        )}
+                        {chip.label}
                       </button>
                     ))}
                   </div>
-                  <p className="hidden sm:block text-xs font-medium text-zinc-500 tabular-nums whitespace-nowrap">
-                    {filteredFeed.length} {filteredFeed.length === 1 ? 'post' : 'posts'}
-                  </p>
                 </div>
+
+                {/* Unseen Posts Jump Banner (when scrolled down) */}
+                {unseenIds.size > 0 && isScrolledDown && (
+                  <div className="sticky top-[4.25rem] lg:top-[5.25rem] z-20 flex justify-center pointer-events-none">
+                    <button
+                      type="button"
+                      onClick={handleCatchUpFeed}
+                      className="pointer-events-auto inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#B3001B] text-white text-xs font-semibold shadow-rupal-crimson hover:bg-[#900016] transition-all cursor-pointer"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {unseenIds.size} new {unseenIds.size === 1 ? 'post' : 'posts'} — Jump to top
+                      </span>
+                    </button>
+                  </div>
+                )}
 
                 {/* Mobile Weekly Check-in Poll right inside the interactive stream */}
                 <div className="xl:hidden">
@@ -1270,7 +1804,7 @@ export default function App() {
                   />
                 </div>
 
-                {filteredFeed.length === 0 ? (
+                {rankedFeed.length === 0 ? (
                   <div className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm py-14 px-4 sm:px-6 text-center space-y-3">
                     <p className="font-display font-bold text-[#0B0B0B]">
                       {feedCategory === 'web'
@@ -1286,6 +1820,7 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setFeedCategory('all');
+                        setFeedRoleFilter('all');
                         setSearchQuery('');
                       }}
                       className="px-5 py-2.5 text-xs font-semibold bg-[#0B0B0B] text-white rounded-xl shadow-rupal-dark hover:bg-[#B3001B] cursor-pointer"
@@ -1295,7 +1830,7 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="space-y-3 sm:space-y-5">
-                    {filteredFeed.map((post) => {
+                    {visibleFeed.map((post) => {
                       const conn = getConnectionStateForMember(
                         connections,
                         profile.userId,
@@ -1313,6 +1848,8 @@ export default function App() {
                           currentUserId={profile.userId}
                           currentUserRole={profile.role}
                           connectionStatus={conn.status}
+                          isNewSinceLastVisit={unseenIds.has(post.postId)}
+                          resolvedMediaBlobUrl={postMediaMap[post.postId]}
                           onToggleLike={handleToggleLike}
                           onToggleBack={handleToggleBack}
                           onToggleCollab={handleToggleCollab}
@@ -1322,10 +1859,46 @@ export default function App() {
                           onCollapseComments={handleCollapseComments}
                           onRoastPitch={(target) => setRoastTarget(target)}
                           onConnectAuthor={handleConnectFromPost}
+                          onMessageAuthor={post.source === 'web' ? undefined : handleMessageFromPost}
                           onOpenProfile={post.source === 'web' ? undefined : handleOpenProfile}
                         />
                       );
                     })}
+
+                    {/* Endless Scroll Sentinel */}
+                    <div ref={sentinelRef} className="pt-2 pb-4">
+                      {isLoadingMore || hasMoreFeed ? (
+                        <div className="bg-white rounded-2xl shadow-rupal-sm p-4 space-y-2.5 animate-pulse">
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-full bg-[#F5F5F7]" />
+                            <div className="space-y-1.5 flex-1">
+                              <div className="h-3 w-32 rounded-full bg-[#F5F5F7]" />
+                              <div className="h-2.5 w-24 rounded-full bg-[#F5F5F7]" />
+                            </div>
+                          </div>
+                          <div className="h-3 w-3/4 rounded-full bg-[#F5F5F7]" />
+                          <div className="h-3 w-1/2 rounded-full bg-[#F5F5F7]" />
+                        </div>
+                      ) : (
+                        <div className="bg-white rounded-2xl shadow-rupal-xs px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
+                          <p className="text-xs font-medium text-zinc-500">
+                            Showing all {rankedFeed.length} posts · New signals sync automatically
+                          </p>
+                          <button
+                            type="button"
+                            onClick={handleManualFeedRefresh}
+                            disabled={isRefreshingFeed}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F5F7] text-xs font-semibold text-[#0B0B0B] hover:bg-[#0B0B0B] hover:text-white transition-all cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${isRefreshingFeed ? 'animate-spin' : ''}`}
+                              aria-hidden="true"
+                            />
+                            <span>{isRefreshingFeed ? 'Syncing...' : 'Refresh Feed'}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1501,6 +2074,22 @@ export default function App() {
             />
           )}
 
+          {activeView === 'messages' && (
+            <MessagesView
+              currentUser={profile}
+              members={members}
+              conversations={allConversations}
+              activeConversationId={activeConversationId}
+              messages={activeConversationId ? chatMessagesByConv[activeConversationId] || [] : []}
+              isSignedIn={Boolean(firebaseUser)}
+              onSelectConversation={(cid) => setActiveConversationId(cid)}
+              onStartConversation={handleStartConversation}
+              onSendMessage={handleSendChatMessage}
+              onOpenProfile={handleOpenProfile}
+              onOpenAuth={handleOpenAuthPage}
+            />
+          )}
+
           {activeView === 'people' && (
             <PeopleView
               members={members}
@@ -1509,6 +2098,7 @@ export default function App() {
               searchQuery={searchQuery}
               onSendConnection={handleSendConnection}
               onRespondConnection={handleRespondConnection}
+              onMessageMember={handleStartConversation}
               onOpenProfile={handleOpenProfile}
             />
           )}
@@ -1547,6 +2137,7 @@ export default function App() {
               onSaveProfile={handleSaveProfile}
               onRespondConnection={handleRespondConnection}
               onRemoveConnection={handleRemoveConnection}
+              onMessageUserId={handleMessageUserId}
               onOpenPitch={() => setActiveView('pitches')}
               onSignIn={handleOpenAuthPage}
               onOpenProfile={handleOpenProfile}
@@ -1575,6 +2166,7 @@ export default function App() {
               onRoastPitch={(target) => setRoastTarget(target)}
               onOpenAuth={handleOpenAuthPage}
               onOpenOnboarding={() => setShowOnboarding(true)}
+              onMessageMember={handleStartConversation}
             />
           )}
         </main>
@@ -1591,7 +2183,7 @@ export default function App() {
         aria-label="Mobile Navigation"
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-[calc(3.5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-[#0B0B0B] text-white shadow-rupal-dark grid grid-cols-6"
       >
-        {NAV_ITEMS.map((item) => {
+        {MOBILE_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;
           return (
@@ -1600,11 +2192,19 @@ export default function App() {
               type="button"
               onClick={() => setActiveView(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer px-0.5 ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer px-0.5 ${
                 isActive ? 'text-[#FF6B7F]' : 'text-zinc-400'
               }`}
             >
-              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="relative">
+                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {item.id === 'messages' && unreadMessagesCount > 0 && (
+                  <span
+                    className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-[#B3001B]"
+                    aria-label={`${unreadMessagesCount} unread messages`}
+                  />
+                )}
+              </span>
               <span className="truncate">{item.shortLabel || item.label}</span>
             </button>
           );
@@ -1615,8 +2215,10 @@ export default function App() {
       <ComposerModal
         open={composerOpen}
         defaultCategory={composerCategory}
+        initialMediaTab={composerMediaTab}
         prefill={composerPrefill}
         currentUserRole={profile.role}
+        isSignedIn={Boolean(firebaseUser)}
         onClose={() => setComposerOpen(false)}
         onPublish={handlePublishPost}
       />

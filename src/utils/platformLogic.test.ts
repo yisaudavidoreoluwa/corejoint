@@ -6,15 +6,28 @@ import {
   filterMembers,
   filterPitches,
   filterPosts,
+  filterPostsByRole,
   formatRelativeTime,
   getConnectionStateForMember,
   getInitials,
+  getUnreadCountForConversation,
+  getUnreadMessagesCount,
+  makeConversationId,
   parseTagsInput,
+  rankFeedAlgorithmically,
+  validateChatMessagePayload,
   validateCommentPayload,
   validatePostPayload,
   validateProfilePayload,
 } from './platformLogic';
-import type { AiLabRecord, ConnectionRecord, FeedPost, MemberProfile, PostComment } from '../types/platform';
+import type {
+  AiLabRecord,
+  ChatConversation,
+  ConnectionRecord,
+  FeedPost,
+  MemberProfile,
+  PostComment,
+} from '../types/platform';
 
 const samplePosts: FeedPost[] = [
   {
@@ -286,3 +299,125 @@ test('computeAnalyticsSummary aggregates engagement, timeline, roles, and top po
   assert.equal(summary.stageBreakdown[0]?.stage, 'Pre-Seed');
   assert.equal(summary.stageBreakdown[0]?.count, 1);
 });
+
+test('makeConversationId is deterministic regardless of participant order', () => {
+  assert.equal(makeConversationId('alice', 'bob'), makeConversationId('bob', 'alice'));
+  assert.equal(makeConversationId('user_B', 'user_A'), 'user_A__user_B');
+});
+
+test('validateChatMessagePayload rejects empty or unsafe URLs and accepts valid messages', () => {
+  assert.equal(validateChatMessagePayload('   ', '').ok, false);
+  assert.equal(validateChatMessagePayload('x'.repeat(1501), '').ok, false);
+  assert.equal(validateChatMessagePayload('hi', 'javascript:alert(1)').ok, false);
+  assert.equal(validateChatMessagePayload('Let us connect!').ok, true);
+  assert.equal(validateChatMessagePayload('', 'https://example.com/demo.png').ok, true);
+});
+
+test('getUnreadCountForConversation and getUnreadMessagesCount track per-user unread totals', () => {
+  const convos: ChatConversation[] = [
+    {
+      conversationId: 'a__b',
+      participantIds: ['a', 'b'],
+      participantAId: 'a',
+      participantBId: 'b',
+      participantAName: 'Alice',
+      participantARole: 'founder',
+      participantAAvatarUrl: '',
+      participantBName: 'Bob',
+      participantBRole: 'investor',
+      participantBAvatarUrl: '',
+      lastMessageText: 'Ping',
+      lastMessageSenderId: 'b',
+      lastMessageAtMs: 2000,
+      unreadForA: 3,
+      unreadForB: 0,
+      createdAtMs: 1000,
+      updatedAtMs: 2000,
+    },
+    {
+      conversationId: 'a__c',
+      participantIds: ['a', 'c'],
+      participantAId: 'a',
+      participantBId: 'c',
+      participantAName: 'Alice',
+      participantARole: 'founder',
+      participantAAvatarUrl: '',
+      participantBName: 'Cara',
+      participantBRole: 'beginner',
+      participantBAvatarUrl: '',
+      lastMessageText: 'Deck sent',
+      lastMessageSenderId: 'c',
+      lastMessageAtMs: 3000,
+      unreadForA: 2,
+      unreadForB: 1,
+      createdAtMs: 1000,
+      updatedAtMs: 3000,
+    },
+  ];
+  assert.equal(getUnreadCountForConversation(convos[0], 'a'), 3);
+  assert.equal(getUnreadCountForConversation(convos[0], 'b'), 0);
+  assert.equal(getUnreadCountForConversation(convos[0], 'z'), 0);
+  assert.equal(getUnreadMessagesCount(convos, 'a'), 5);
+  assert.equal(getUnreadMessagesCount(convos, 'c'), 1);
+});
+
+test('filterPostsByRole separates founders, investors, entrepreneurs, and beginners', () => {
+  assert.equal(filterPostsByRole(samplePosts, 'all').length, 3);
+  assert.equal(filterPostsByRole(samplePosts, 'founder').length, 1);
+  assert.equal(filterPostsByRole(samplePosts, 'investor').length, 1);
+  assert.equal(filterPostsByRole(samplePosts, 'beginner').length, 1);
+  assert.equal(filterPostsByRole(samplePosts, 'entrepreneur')[0]?.postId, 'p1');
+});
+
+test('rankFeedAlgorithmically pins unseen posts first and adapts ranking to signup role', () => {
+  const now = 1_000_000_000;
+  const HOUR = 60 * 60 * 1000;
+  const feed: FeedPost[] = [
+    { ...samplePosts[0], postId: 'pitch_old', category: 'pitch', authorRole: 'founder', createdAtMs: now - 4 * HOUR, likesCount: 10, commentsCount: 2 },
+    { ...samplePosts[2], postId: 'qa_old', category: 'question', authorRole: 'beginner', createdAtMs: now - 4 * HOUR, likesCount: 10, commentsCount: 2 },
+    { ...samplePosts[1], postId: 'newest_unseen', category: 'thesis', authorRole: 'investor', createdAtMs: now - 1000, likesCount: 0, commentsCount: 0 },
+  ];
+
+  // Unseen post strictly pinned to top regardless of lower engagement
+  const investorRank = rankFeedAlgorithmically(feed, {
+    userRole: 'investor',
+    interests: [],
+    lastViewedPostMs: now - 2 * HOUR,
+    nowMs: now,
+  });
+  assert.equal(investorRank.ranked[0]?.postId, 'newest_unseen');
+  assert.equal(investorRank.unseenIds.has('newest_unseen'), true);
+  assert.equal(investorRank.unseenIds.size, 1);
+  // Investors prefer pitches ahead of beginner Q&A
+  assert.equal(investorRank.ranked[1]?.postId, 'pitch_old');
+
+  // Beginners prefer Q&A ahead of pitches when no unseen cutoff
+  const beginnerRank = rankFeedAlgorithmically(feed, {
+    userRole: 'beginner',
+    interests: [],
+    lastViewedPostMs: 0,
+    nowMs: now,
+  });
+  assert.equal(beginnerRank.unseenIds.size, 0);
+  const qaIdx = beginnerRank.ranked.findIndex((p) => p.postId === 'qa_old');
+  const pitchIdx = beginnerRank.ranked.findIndex((p) => p.postId === 'pitch_old');
+  assert.ok(qaIdx < pitchIdx, 'Expected beginner feed to rank Q&A above pitch');
+});
+
+test('rankFeedAlgorithmically interleaves long same-role streaks for diversity', () => {
+  const now = 1_000_000_000;
+  const diverseInput: FeedPost[] = [
+    { ...samplePosts[0], postId: 'f1', authorRole: 'founder', category: 'pitch', createdAtMs: now - 1000, likesCount: 50 },
+    { ...samplePosts[0], postId: 'f2', authorRole: 'founder', category: 'pitch', createdAtMs: now - 2000, likesCount: 49 },
+    { ...samplePosts[0], postId: 'f3', authorRole: 'founder', category: 'pitch', createdAtMs: now - 3000, likesCount: 48 },
+    { ...samplePosts[1], postId: 'i1', authorRole: 'investor', category: 'thesis', createdAtMs: now - 4000, likesCount: 20 },
+  ];
+  const res = rankFeedAlgorithmically(diverseInput, {
+    userRole: 'investor',
+    lastViewedPostMs: 0,
+    nowMs: now,
+  });
+  const firstThreeRoles = res.ranked.slice(0, 3).map((p) => p.authorRole);
+  assert.ok(firstThreeRoles.includes('investor'), 'Expected diversity pass to break up 3 identical founder posts');
+});
+

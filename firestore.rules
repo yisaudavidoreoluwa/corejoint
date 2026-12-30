@@ -51,6 +51,10 @@ service cloud.firestore {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
     }
 
+    function isValidParticipantIds(arr) {
+      return arr is list && arr.size() == 2 && isValidId(arr[0]) && isValidId(arr[1]) && arr[0] != arr[1];
+    }
+
     function isValidProfile(data) {
       return data.keys().hasAll([
           'userId', 'visibility', 'displayName', 'handle', 'role',
@@ -99,7 +103,8 @@ service cloud.firestore {
           'postId', 'visibility', 'authorId', 'authorName', 'authorRole',
           'authorHeadline', 'authorAvatarUrl', 'category', 'title', 'body',
           'codeSnippet', 'tags', 'stage', 'fundingTarget', 'traction',
-          'imageUrl', 'likesCount', 'commentsCount', 'createdAt', 'updatedAt'
+          'imageUrl', 'mediaUrl', 'mediaType', 'hasMediaBlob',
+          'likesCount', 'commentsCount', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.postId) &&
         data.visibility == 'public' &&
@@ -116,11 +121,31 @@ service cloud.firestore {
         isValidStage(data.stage) &&
         isValidString(data.fundingTarget, 0, 40) &&
         isValidString(data.traction, 0, 120) &&
-        isValidString(data.imageUrl, 0, 400) &&
+        isValidString(data.imageUrl, 0, 500) &&
+        (!('mediaUrl' in data) || isValidString(data.mediaUrl, 0, 500)) &&
+        (!('mediaType' in data) || data.mediaType in ['', 'image', 'video']) &&
+        (!('hasMediaBlob' in data) || data.hasMediaBlob is bool) &&
         data.likesCount is int && data.likesCount >= 0 &&
         data.commentsCount is int && data.commentsCount >= 0 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidPostMedia(data) {
+      return data.keys().hasAll([
+          'mediaId', 'postId', 'authorId', 'visibility', 'mimeType', 'dataUrl', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'mediaId', 'postId', 'authorId', 'visibility', 'mimeType', 'dataUrl', 'createdAt'
+        ]) &&
+        isValidId(data.mediaId) &&
+        isValidId(data.postId) &&
+        isValidId(data.authorId) &&
+        data.visibility == 'public' &&
+        data.mimeType in ['image/jpeg', 'image/webp', 'image/png'] &&
+        isValidString(data.dataUrl, 20, 420000) &&
+        data.dataUrl.matches('^data:image/(jpeg|webp|png);base64,.*') &&
+        data.createdAt is timestamp;
     }
 
     function isValidComment(data) {
@@ -168,6 +193,64 @@ service cloud.firestore {
         data.status in ['pending', 'accepted', 'declined'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll([
+          'conversationId', 'participantIds', 'participantAId', 'participantBId',
+          'participantAName', 'participantARole', 'participantAAvatarUrl',
+          'participantBName', 'participantBRole', 'participantBAvatarUrl',
+          'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
+          'unreadForA', 'unreadForB', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'conversationId', 'participantIds', 'participantAId', 'participantBId',
+          'participantAName', 'participantARole', 'participantAAvatarUrl',
+          'participantBName', 'participantBRole', 'participantBAvatarUrl',
+          'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
+          'unreadForA', 'unreadForB', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidConnectionId(data.conversationId) &&
+        isValidParticipantIds(data.participantIds) &&
+        isValidId(data.participantAId) &&
+        isValidId(data.participantBId) &&
+        data.participantAId != data.participantBId &&
+        data.participantIds[0] == data.participantAId &&
+        data.participantIds[1] == data.participantBId &&
+        isValidString(data.participantAName, 1, 80) &&
+        isValidRole(data.participantARole) &&
+        isValidString(data.participantAAvatarUrl, 0, 400) &&
+        isValidString(data.participantBName, 1, 80) &&
+        isValidRole(data.participantBRole) &&
+        isValidString(data.participantBAvatarUrl, 0, 400) &&
+        isValidString(data.lastMessageText, 0, 500) &&
+        isValidString(data.lastMessageSenderId, 0, 128) &&
+        data.lastMessageAt is timestamp &&
+        data.unreadForA is int && data.unreadForA >= 0 &&
+        data.unreadForB is int && data.unreadForB >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll([
+          'messageId', 'conversationId', 'senderId', 'senderName',
+          'senderRole', 'body', 'mediaUrl', 'mediaType', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'messageId', 'conversationId', 'senderId', 'senderName',
+          'senderRole', 'body', 'mediaUrl', 'mediaType', 'createdAt'
+        ]) &&
+        isValidId(data.messageId) &&
+        isValidConnectionId(data.conversationId) &&
+        isValidId(data.senderId) &&
+        isValidString(data.senderName, 1, 80) &&
+        isValidRole(data.senderRole) &&
+        isValidString(data.body, 0, 1500) &&
+        isValidString(data.mediaUrl, 0, 500) &&
+        data.mediaType in ['', 'image'] &&
+        (data.body.size() > 0 || data.mediaUrl.size() > 0) &&
+        data.createdAt is timestamp;
     }
 
     function isValidAiOutput(data) {
@@ -257,7 +340,8 @@ service cloud.firestore {
             existing().authorId == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'body', 'codeSnippet', 'tags', 'stage',
-              'fundingTarget', 'traction', 'imageUrl', 'category', 'updatedAt'
+              'fundingTarget', 'traction', 'imageUrl', 'mediaUrl',
+              'mediaType', 'hasMediaBlob', 'category', 'updatedAt'
             ])
           ) ||
           (
@@ -319,6 +403,20 @@ service cloud.firestore {
       }
     }
 
+    // Immutable public post media blobs (keeps parent posts lightweight)
+    match /postMedia/{mediaId} {
+      allow get: if isSignedIn() && isValidId(mediaId) && resource != null && existing().visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isVerified() &&
+        isValidId(mediaId) &&
+        isValidPostMedia(incoming()) &&
+        incoming().mediaId == mediaId &&
+        incoming().postId == mediaId &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow delete: if isVerified() && isValidId(mediaId) && existing().authorId == request.auth.uid;
+    }
+
     // Connections (sender & recipient only, terminal state locking)
     match /connections/{connectionId} {
       allow get: if isSignedIn() &&
@@ -351,6 +449,70 @@ service cloud.firestore {
       allow delete: if isVerified() &&
         isValidConnectionId(connectionId) &&
         (existing().fromUserId == request.auth.uid || existing().toUserId == request.auth.uid);
+    }
+
+    // Direct messaging conversations (strictly visible to the two participants)
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() &&
+        isValidConnectionId(conversationId) &&
+        (resource == null || existing().participantAId == request.auth.uid || existing().participantBId == request.auth.uid);
+      allow list: if isSignedIn() &&
+        (resource.data.participantAId == request.auth.uid || resource.data.participantBId == request.auth.uid);
+      allow create: if isVerified() &&
+        isValidConnectionId(conversationId) &&
+        isValidConversation(incoming()) &&
+        incoming().conversationId == conversationId &&
+        (incoming().participantAId == request.auth.uid || incoming().participantBId == request.auth.uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastMessageAt == request.time &&
+        exists(/databases/$(database)/documents/profiles/$(incoming().participantAId)) &&
+        exists(/databases/$(database)/documents/profiles/$(incoming().participantBId));
+      allow update: if isVerified() &&
+        isValidConnectionId(conversationId) &&
+        isValidConversation(incoming()) &&
+        (existing().participantAId == request.auth.uid || existing().participantBId == request.auth.uid) &&
+        incoming().conversationId == existing().conversationId &&
+        incoming().participantIds == existing().participantIds &&
+        incoming().participantAId == existing().participantAId &&
+        incoming().participantBId == existing().participantBId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
+          'unreadForA', 'unreadForB', 'updatedAt',
+          'participantAName', 'participantARole', 'participantAAvatarUrl',
+          'participantBName', 'participantBRole', 'participantBAvatarUrl'
+        ]);
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() &&
+          isValidConnectionId(conversationId) &&
+          isValidId(messageId) &&
+          (
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantAId == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantBId == request.auth.uid
+          );
+        allow list: if isSignedIn() &&
+          isValidConnectionId(conversationId) &&
+          resource.data.conversationId == conversationId &&
+          (
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantAId == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantBId == request.auth.uid
+          );
+        allow create: if isVerified() &&
+          isValidConnectionId(conversationId) &&
+          isValidId(messageId) &&
+          isValidChatMessage(incoming()) &&
+          incoming().messageId == messageId &&
+          incoming().conversationId == conversationId &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantAId == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantBId == request.auth.uid
+          );
+      }
     }
 
     // Private saved AI Lab outputs

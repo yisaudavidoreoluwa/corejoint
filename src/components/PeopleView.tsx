@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, UserPlus, X } from 'lucide-react';
+import { Check, MessageCircle, UserPlus, X } from 'lucide-react';
 import { Avatar } from './Avatar';
 import {
   filterMembers,
@@ -16,6 +16,7 @@ interface PeopleViewProps {
   onSendConnection: (member: MemberProfile, note: string) => Promise<void>;
   onRespondConnection: (connectionId: string, status: 'accepted' | 'declined') => Promise<void>;
   onOpenProfile: (userId: string) => void;
+  onMessageMember?: (member: MemberProfile) => void;
 }
 
 const ROLE_TABS: { value: UserRole | 'all'; label: string }[] = [
@@ -33,6 +34,7 @@ export function PeopleView({
   onSendConnection,
   onRespondConnection,
   onOpenProfile,
+  onMessageMember,
 }: PeopleViewProps) {
   const [roleFilter, setRoleFilter] = useState<UserRole | 'all'>('all');
   const [targetMember, setTargetMember] = useState<MemberProfile | null>(null);
@@ -145,14 +147,27 @@ export function PeopleView({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => onOpenProfile(member.userId)}
-                    className="text-xs font-semibold text-zinc-600 hover:text-[#0B0B0B] transition-colors cursor-pointer"
-                  >
-                    View Profile
-                  </button>
+                <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onOpenProfile(member.userId)}
+                      className="text-xs font-semibold text-zinc-600 hover:text-[#0B0B0B] transition-colors cursor-pointer"
+                    >
+                      View Profile
+                    </button>
+                    {onMessageMember && (
+                      <button
+                        type="button"
+                        onClick={() => onMessageMember(member)}
+                        aria-label={`Message ${member.displayName}`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F5F5F7] text-xs font-semibold text-[#0B0B0B] hover:bg-[#B3001B] hover:text-white transition-all whitespace-nowrap cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Message</span>
+                      </button>
+                    )}
+                  </div>
 
                   {connState.status === 'none' && (
                     <button

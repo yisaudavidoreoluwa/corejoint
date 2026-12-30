@@ -5,13 +5,16 @@ import {
   ExternalLink,
   Flame,
   Handshake,
+  MessageCircle,
   MessageSquare,
   Send,
   Sparkles,
   TrendingUp,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
+import { resolveMedia } from '../utils/mediaUtils';
 import {
   CATEGORY_LABELS,
   formatRelativeTime,
@@ -41,7 +44,10 @@ interface PostCardProps {
   onCollapseComments?: (postId: string) => void;
   onRoastPitch: (post: FeedPost) => void;
   onConnectAuthor?: (post: FeedPost) => void;
+  onMessageAuthor?: (post: FeedPost) => void;
   onOpenProfile?: (userId: string) => void;
+  isNewSinceLastVisit?: boolean;
+  resolvedMediaBlobUrl?: string;
 }
 
 const REPLY_STARTERS: Record<PostCategory, string[]> = {
@@ -86,7 +92,10 @@ export function PostCard({
   onCollapseComments,
   onRoastPitch,
   onConnectAuthor,
+  onMessageAuthor,
   onOpenProfile,
+  isNewSinceLastVisit = false,
+  resolvedMediaBlobUrl,
 }: PostCardProps) {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [draft, setDraft] = useState('');
@@ -95,6 +104,10 @@ export function PostCard({
   const [wingmanLoading, setWingmanLoading] = useState(false);
   const [wingmanTip, setWingmanTip] = useState<{ suggestion: string; punchyAlternative: string } | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  const effectiveMediaUrl = resolvedMediaBlobUrl || post.mediaUrl || post.imageUrl;
+  const media = resolveMedia(effectiveMediaUrl, post.mediaType);
 
   const isOwnPost = post.authorId === currentUserId;
   const isWebPost = post.source === 'web' && Boolean(post.sourceUrl);
@@ -189,6 +202,22 @@ export function PostCard({
         </button>
 
         <div className="flex items-center gap-2 shrink-0">
+          {isNewSinceLastVisit && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FDF2F4] text-[10px] font-bold text-[#B3001B] whitespace-nowrap shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#B3001B]" aria-hidden="true" />
+              New
+            </span>
+          )}
+          {!isWebPost && !isOwnPost && onMessageAuthor && (
+            <button
+              type="button"
+              onClick={() => onMessageAuthor(post)}
+              className="inline-flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-[#F5F5F7] text-[11px] sm:text-xs font-semibold text-[#0B0B0B] hover:bg-[#B3001B] hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label={`Message ${post.authorName}`}
+            >
+              <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
           {!isWebPost && !isOwnPost && onConnectAuthor && connectionStatus === 'none' && (
             <button
               type="button"
@@ -256,15 +285,44 @@ export function PostCard({
         </pre>
       )}
 
-      {/* Optional editorial image */}
-      {post.imageUrl && !imgFailed && (
-        <div className="mb-3 sm:mb-4 overflow-hidden rounded-xl sm:rounded-2xl bg-[#F5F5F7] shadow-rupal-xs max-h-[320px] aspect-[16/9] w-full">
+      {/* Rich Media (image with lightbox, direct video, or YouTube/Vimeo/Loom embed) */}
+      {media.kind === 'image' && !imgFailed && (
+        <button
+          type="button"
+          onClick={() => setLightboxOpen(true)}
+          aria-label={`Expand image for ${post.title}`}
+          className="block mb-3 sm:mb-4 overflow-hidden rounded-xl sm:rounded-2xl bg-[#F5F5F7] shadow-rupal-xs max-h-[380px] aspect-[16/9] w-full cursor-zoom-in"
+        >
           <img
-            src={post.imageUrl}
+            src={media.src}
             alt={post.title}
+            loading="lazy"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover hover:scale-[1.01] transition-transform duration-300"
+          />
+        </button>
+      )}
+      {media.kind === 'video' && (
+        <div className="mb-3 sm:mb-4 overflow-hidden rounded-xl sm:rounded-2xl bg-[#0B0B0B] shadow-rupal-xs w-full">
+          <video
+            src={media.src}
+            controls
+            playsInline
+            preload="metadata"
+            className="w-full max-h-[380px] bg-[#0B0B0B]"
+          />
+        </div>
+      )}
+      {media.kind === 'embed' && (
+        <div className="mb-3 sm:mb-4 overflow-hidden rounded-xl sm:rounded-2xl bg-[#0B0B0B] shadow-rupal-xs aspect-[16/9] w-full">
+          <iframe
+            src={media.src}
+            title={post.title}
+            loading="lazy"
+            className="w-full h-full"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
           />
         </div>
       )}
@@ -502,6 +560,32 @@ export function PostCard({
               <p role="alert" className="text-xs text-[#B3001B] px-1">{commentError}</p>
             )}
           </form>
+        </div>
+      )}
+
+      {/* Full-screen borderless image lightbox */}
+      {lightboxOpen && media.kind === 'image' && (
+        <div
+          className="fixed inset-0 z-[90] bg-[#0B0B0B]/90 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Expanded post image"
+          onClick={() => setLightboxOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(false)}
+            aria-label="Close image preview"
+            className="fixed top-4 right-4 p-2.5 rounded-full bg-white/15 text-white hover:bg-[#B3001B] transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
+          </button>
+          <img
+            src={media.src}
+            alt={post.title}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[88dvh] rounded-2xl shadow-rupal-dark object-contain"
+          />
         </div>
       )}
     </article>
