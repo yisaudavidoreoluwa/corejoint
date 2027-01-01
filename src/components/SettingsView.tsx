@@ -302,11 +302,11 @@ export function SettingsView({
 
               {/* Cover + Avatar uploaders */}
               <div className="space-y-3">
-                <div className="relative h-28 sm:h-36 rounded-2xl overflow-hidden bg-[#0B0B0B]">
+                <div className={`relative h-28 sm:h-36 rounded-2xl overflow-hidden ${effectiveCover ? 'bg-[#0B0B0B]' : 'bg-[#E5E5EA] dark:bg-[#1E1E24]'}`}>
                   {effectiveCover ? (
                     <img src={effectiveCover} alt="Cover preview" className="w-full h-full object-cover" />
                   ) : (
-                    <div className="w-full h-full bg-[#0B0B0B]" />
+                    <div className="w-full h-full" />
                   )}
                   <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
                     <input

@@ -6,8 +6,6 @@ import {
   Flame,
   Handshake,
   Home,
-  LogIn,
-  LogOut,
   Menu,
   MessageCircle,
   Plus,
@@ -2219,7 +2217,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F5F5F7] text-[#0B0B0B] flex flex-col lg:flex-row">
       {/* Desktop Floating Obsidian Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#0B0B0B] text-white sticky top-4 h-[calc(100vh-2rem)] my-4 ml-4 rounded-3xl shadow-rupal-dark justify-between p-4">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#0B0B0B] text-white sticky top-4 h-[calc(100vh-2rem)] my-4 ml-4 rounded-3xl shadow-rupal-dark justify-between p-4 overflow-y-auto no-scrollbar">
         <div>
           <div className="h-14 px-2 flex items-center">
             <button
@@ -2330,29 +2328,7 @@ export default function App() {
             </div>
           </button>
 
-          <ThemeToggle theme={theme} onToggle={handleToggleTheme} variant="sidebar" />
-
           <PWAInstallButton variant="sidebar" />
-
-          {firebaseUser ? (
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-zinc-300 bg-white/8 rounded-xl hover:bg-white/15 hover:text-white transition-all cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Log Out</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleOpenAuthPage}
-              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-white bg-white/12 rounded-xl hover:bg-[#B3001B] transition-all cursor-pointer"
-            >
-              <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Sign In / Up</span>
-            </button>
-          )}
         </div>
       </aside>
 
@@ -2405,26 +2381,6 @@ export default function App() {
               onSelectNotification={handleSelectNotification}
               onMarkAllRead={handleMarkAllNotificationsRead}
             />
-
-            <ThemeToggle
-              theme={theme}
-              onToggle={handleToggleTheme}
-              variant="icon"
-              className="hidden sm:flex"
-            />
-
-            {firebaseUser && (
-              <button
-                type="button"
-                onClick={handleSignOut}
-                aria-label="Log Out"
-                title="Log Out"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0B0B0B] bg-[#F5F5F7] rounded-xl hover:bg-[#0B0B0B] hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden md:inline">Log Out</span>
-              </button>
-            )}
 
             <button
               type="button"
@@ -3253,16 +3209,7 @@ export default function App() {
             </div>
 
             <div className="space-y-2.5 pt-5">
-              <ThemeToggle theme={theme} onToggle={handleToggleTheme} variant="sidebar" />
               <PWAInstallButton variant="sidebar" />
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-zinc-300 bg-white/10 rounded-xl hover:bg-[#B3001B] hover:text-white transition-all cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Log Out</span>
-              </button>
             </div>
           </aside>
         </div>

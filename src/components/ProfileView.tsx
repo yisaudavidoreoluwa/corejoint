@@ -6,7 +6,6 @@ import {
   Check,
   Edit3,
   Image as ImageIcon,
-  LogOut,
   MapPin,
   MessageCircle,
   Settings,
@@ -16,7 +15,6 @@ import {
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
-import { GENERATED_ASSETS } from '../data/seedData';
 import {
   compressAvatarImageFile,
   compressCoverImageFile,
@@ -282,23 +280,15 @@ export function ProfileView({
     }
   };
 
-  const defaultCover =
-    member.role === 'investor'
-      ? GENERATED_ASSETS.featuredPitchStudio
-      : member.role === 'founder'
-        ? GENERATED_ASSETS.pitchHardwareSensor
-        : GENERATED_ASSETS.aiLabSculpture;
-
   const displayedCover =
     pendingCoverBlob === null
-      ? defaultCover
+      ? ''
       : pendingCoverBlob
         ? pendingCoverBlob
         : member.coverUrl && isSafeMediaSrc(member.coverUrl)
           ? member.coverUrl
-          : defaultCover;
-  const hasCustomDisplayedCover =
-    pendingCoverBlob !== null && (Boolean(pendingCoverBlob) || Boolean(member.coverUrl));
+          : '';
+  const hasCustomDisplayedCover = Boolean(displayedCover);
 
   const displayedAvatar =
     pendingAvatarBlob === null
@@ -332,20 +322,26 @@ export function ProfileView({
 
       {/* Elevated Hero Profile Card */}
       <section className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-md overflow-hidden">
-        {/* Cover Banner with optional owner upload overlay */}
-        <div className="relative h-32 sm:h-48 bg-[#0B0B0B] overflow-hidden group">
-          <img
-            src={displayedCover}
-            alt={`${member.displayName} cover`}
-            referrerPolicy="no-referrer"
-            className={`w-full h-full object-cover ${
-              hasCustomDisplayedCover ? 'opacity-90' : 'opacity-40'
-            }`}
-          />
-          <div
-            className="absolute inset-0 bg-gradient-to-t from-[#0B0B0B]/85 via-[#0B0B0B]/25 to-transparent"
-            aria-hidden="true"
-          />
+        {/* Plain tonal cover banner (shows image only if user uploaded a custom cover) */}
+        <div
+          className={`relative h-32 sm:h-48 overflow-hidden group ${
+            hasCustomDisplayedCover ? 'bg-[#0B0B0B]' : 'bg-[#E5E5EA] dark:bg-[#1E1E24]'
+          }`}
+        >
+          {hasCustomDisplayedCover && (
+            <>
+              <img
+                src={displayedCover}
+                alt={`${member.displayName} cover`}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+              <div
+                className="absolute inset-0 bg-gradient-to-t from-[#0B0B0B]/55 via-transparent to-transparent"
+                aria-hidden="true"
+              />
+            </>
+          )}
           {isOwnProfile && (
             <div className="absolute top-3 right-3 flex items-center gap-2 z-10">
               <input
@@ -444,16 +440,6 @@ export function ProfileView({
                     >
                       <Settings className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Settings</span>
-                    </button>
-                  )}
-                  {onSignOut && (
-                    <button
-                      type="button"
-                      onClick={onSignOut}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F5F5F7] text-xs font-semibold text-[#B3001B] shadow-rupal-xs hover:bg-[#B3001B] hover:text-white transition-all cursor-pointer"
-                    >
-                      <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Log Out</span>
                     </button>
                   )}
                 </>

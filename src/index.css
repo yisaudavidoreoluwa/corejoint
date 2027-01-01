@@ -129,12 +129,29 @@ html.dark .hover\:text-\[\#0B0B0B\]:hover {
   color: #FFFFFF;
 }
 html.dark .bg-\[\#0B0B0B\] {
-  background-color: #1D1D24;
+  background-color: #16161C;
 }
-html.dark aside.bg-\[\#0B0B0B\] {
-  background-color: #0E0E11;
+html.dark aside.bg-\[\#0B0B0B\],
+html.dark aside.bg-\[\#0B0B0B\].text-white,
+html.dark nav.bg-\[\#0B0B0B\],
+html.dark nav.bg-\[\#0B0B0B\].text-white,
+html.dark section.bg-\[\#0B0B0B\].text-white {
+  background-color: #121216;
+  color: #FFFFFF;
 }
-html.dark .bg-\[\#0B0B0B\].text-white,
+html.dark aside.bg-\[\#0B0B0B\] .text-zinc-300,
+html.dark nav.bg-\[\#0B0B0B\] .text-zinc-300,
+html.dark section.bg-\[\#0B0B0B\].text-white .text-zinc-300 {
+  color: #D4D4DC;
+}
+html.dark aside.bg-\[\#0B0B0B\] .text-zinc-400,
+html.dark nav.bg-\[\#0B0B0B\] .text-zinc-400 {
+  color: #A1A1AA;
+}
+html.dark aside.bg-\[\#0B0B0B\] button.bg-\[\#0B0B0B\] {
+  background-color: #1E1E26;
+  color: #FFFFFF;
+}
 html.dark button.bg-\[\#0B0B0B\],
 html.dark a.bg-\[\#0B0B0B\] {
   background-color: #F5F5F7;
@@ -148,14 +165,6 @@ html.dark button.bg-\[\#0B0B0B\] .text-white\/75,
 html.dark button.bg-\[\#0B0B0B\] .text-white\/80,
 html.dark a.bg-\[\#0B0B0B\] .text-zinc-300 {
   color: #3F3F46;
-}
-html.dark section.bg-\[\#0B0B0B\].text-white {
-  background-color: #111115;
-  color: #FFFFFF;
-}
-html.dark .bg-\[\#0B0B0B\].text-white > .text-zinc-300,
-html.dark section.bg-\[\#0B0B0B\].text-white .text-zinc-300 {
-  color: #D4D4DC;
 }
 html.dark .hover\:bg-\[\#B3001B\]:hover {
   background-color: #B3001B;
