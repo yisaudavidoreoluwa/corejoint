@@ -63,23 +63,19 @@ export function AnalyticsView({
           </h2>
           <p className="text-sm text-zinc-600">
             {isSignedIn
-              ? 'Updates automatically as posts, replies, upvotes, and connections change in Firestore.'
-              : 'Viewing local preview metrics. Sign in with Google to track live network activity.'}
+              ? 'Overview of posts, replies, upvotes, and connections across Core Joint.'
+              : 'Sign in to view community activity metrics.'}
           </p>
         </div>
 
-        {!isSignedIn ? (
+        {!isSignedIn && (
           <button
             type="button"
             onClick={onOpenAuth}
             className="inline-flex items-center justify-center px-5 py-2.5 text-xs font-semibold bg-[#0B0B0B] text-white rounded-xl shadow-rupal-dark hover:bg-[#B3001B] transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Sign In for Live Sync
+            Sign In
           </button>
-        ) : (
-          <span className="px-4 py-2 rounded-full bg-white shadow-rupal-xs text-xs font-medium text-zinc-600 whitespace-nowrap">
-            Synced live with Firestore
-          </span>
         )}
       </div>
 

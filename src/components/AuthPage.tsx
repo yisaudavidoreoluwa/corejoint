@@ -1,23 +1,27 @@
 import { useState } from 'react';
 import {
-  ArrowLeft,
-  ArrowRight,
   Check,
   Code2,
+  Globe2,
   Handshake,
   Lightbulb,
   Mail,
   ShieldCheck,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import { GlobalAuthGuide } from './GlobalAuthGuide';
 import { PWAInstallButton } from './PWAInstallButton';
+import { ThemeToggle } from './ThemeToggle';
 import { GENERATED_ASSETS } from '../data/seedData';
-import type { UserRole } from '../types/platform';
+import type { ThemeMode, UserRole } from '../types/platform';
 
 interface AuthPageProps {
   isConfigured: boolean;
   initialRole?: UserRole;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   onGoogleSignIn: (preferredRole: UserRole) => Promise<void>;
   onEmailSignIn: (email: string, password: string, preferredRole: UserRole) => Promise<void>;
   onEmailSignUp: (
@@ -26,9 +30,8 @@ interface AuthPageProps {
     password: string,
     preferredRole: UserRole,
   ) => Promise<void>;
-  onContinueGuest: () => void;
+  onResetPassword: (email: string) => Promise<void>;
   onOpenOnboarding?: () => void;
-  showBack?: boolean;
 }
 
 const ROLE_OPTIONS: {
@@ -57,7 +60,7 @@ const PLATFORM_PILLARS = [
   { icon: Handshake, label: 'Direct founder, dev & investor collaboration' },
   { icon: Code2, label: 'Live discussions, reactions & co-builder replies' },
   { icon: Lightbulb, label: 'AI Pitch Roast, Mashups & Jargon Decoder' },
-  { icon: TrendingUp, label: 'Real-time community & engagement analytics' },
+  { icon: TrendingUp, label: 'Personalized feed tuned to your interests' },
 ];
 
 function formatAuthError(err: unknown): string {
@@ -97,24 +100,29 @@ function formatAuthError(err: unknown): string {
 export function AuthPage({
   isConfigured,
   initialRole = 'founder',
+  theme,
+  onToggleTheme,
   onGoogleSignIn,
   onEmailSignIn,
   onEmailSignUp,
-  onContinueGuest,
+  onResetPassword,
   onOpenOnboarding,
-  showBack = false,
 }: AuthPageProps) {
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [selectedRole, setSelectedRole] = useState<UserRole>(initialRole);
   const [showEmailForm, setShowEmailForm] = useState(false);
+  const [showResetForm, setShowResetForm] = useState(false);
+  const [showGlobalGuide, setShowGlobalGuide] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
   const handleGoogle = async () => {
     setErrorMsg('');
+    setSuccessMsg('');
     setSubmitting(true);
     try {
       await onGoogleSignIn(selectedRole);
@@ -129,6 +137,25 @@ export function AuthPage({
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setSuccessMsg('');
+    if (showResetForm) {
+      if (!email.trim().includes('@')) {
+        setErrorMsg('Enter the email address for your account.');
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await onResetPassword(email);
+        setSuccessMsg('Password reset link sent. Check your inbox and spam folder.');
+      } catch (err) {
+        const friendly = formatAuthError(err);
+        if (friendly) setErrorMsg(friendly);
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (authMode === 'signup' && fullName.trim().length < 2) {
       setErrorMsg('Please enter your name (at least 2 characters).');
       return;
@@ -163,6 +190,7 @@ export function AuthPage({
         <BrandMark showSubline />
         <div className="flex items-center gap-2">
           <PWAInstallButton variant="pill" label="Install" />
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} variant="icon" />
           {onOpenOnboarding && (
             <button
               type="button"
@@ -170,16 +198,6 @@ export function AuthPage({
               className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white shadow-rupal-xs text-xs font-semibold text-zinc-600 hover:text-[#0B0B0B] hover:shadow-rupal-sm transition-all cursor-pointer"
             >
               <span>Intro tour</span>
-            </button>
-          )}
-          {showBack && (
-            <button
-              type="button"
-              onClick={onContinueGuest}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white shadow-rupal-xs text-xs font-semibold text-[#0B0B0B] hover:shadow-rupal-sm transition-all cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Back</span>
             </button>
           )}
         </div>
@@ -279,7 +297,7 @@ export function AuthPage({
               </h2>
               <p className="text-sm text-zinc-600 leading-relaxed">
                 {authMode === 'signin'
-                  ? 'Sign in to join live founder discussions, back ventures, message builders, and sync across devices.'
+                  ? 'Sign in to join founder discussions, share updates, and message builders directly.'
                   : 'Create your member profile in seconds. Pick your primary role below.'}
               </p>
             </div>
@@ -350,6 +368,15 @@ export function AuthPage({
               </div>
             )}
 
+            {successMsg && (
+              <div
+                role="status"
+                className="p-3.5 rounded-2xl bg-emerald-50 text-xs text-emerald-700 leading-relaxed shadow-rupal-xs"
+              >
+                {successMsg}
+              </div>
+            )}
+
             <div className="space-y-2.5 pt-1">
               <button
                 type="button"
@@ -391,7 +418,10 @@ export function AuthPage({
               {!showEmailForm ? (
                 <button
                   type="button"
-                  onClick={() => setShowEmailForm(true)}
+                  onClick={() => {
+                    setShowEmailForm(true);
+                    setShowResetForm(false);
+                  }}
                   className="w-full h-11 inline-flex items-center justify-center gap-2 px-4 rounded-2xl bg-[#F5F5F7] text-xs font-semibold text-[#0B0B0B] hover:shadow-rupal-xs transition-all cursor-pointer"
                 >
                   <Mail className="w-3.5 h-3.5" aria-hidden="true" />
@@ -402,7 +432,7 @@ export function AuthPage({
                   onSubmit={handleEmailSubmit}
                   className="p-4 rounded-2xl bg-[#F5F5F7] space-y-2.5"
                 >
-                  {authMode === 'signup' && (
+                  {!showResetForm && authMode === 'signup' && (
                     <input
                       type="text"
                       value={fullName}
@@ -422,15 +452,17 @@ export function AuthPage({
                     autoComplete="email"
                     className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white text-[#0B0B0B] placeholder:text-zinc-400 shadow-rupal-xs outline-none"
                   />
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Password (6+ characters)"
-                    aria-label="Password"
-                    autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
-                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white text-[#0B0B0B] placeholder:text-zinc-400 shadow-rupal-xs outline-none"
-                  />
+                  {!showResetForm && (
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Password (6+ characters)"
+                      aria-label="Password"
+                      autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white text-[#0B0B0B] placeholder:text-zinc-400 shadow-rupal-xs outline-none"
+                    />
+                  )}
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="submit"
@@ -439,35 +471,56 @@ export function AuthPage({
                     >
                       {submitting
                         ? 'Please wait...'
-                        : authMode === 'signin'
-                          ? 'Sign In'
-                          : 'Create Account'}
+                        : showResetForm
+                          ? 'Send Reset Link'
+                          : authMode === 'signin'
+                            ? 'Sign In'
+                            : 'Create Account'}
                     </button>
                     <button
                       type="button"
-                      onClick={() => setShowEmailForm(false)}
+                      onClick={() => {
+                        setShowEmailForm(false);
+                        setShowResetForm(false);
+                        setErrorMsg('');
+                        setSuccessMsg('');
+                      }}
                       className="px-3.5 h-10 rounded-xl bg-white text-xs font-semibold text-zinc-600 shadow-rupal-xs hover:text-[#0B0B0B] cursor-pointer"
                     >
                       Hide
                     </button>
                   </div>
+                  {authMode === 'signin' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowResetForm((prev) => !prev);
+                        setErrorMsg('');
+                        setSuccessMsg('');
+                      }}
+                      className="w-full text-center text-[11px] font-semibold text-[#B3001B] hover:underline pt-0.5 cursor-pointer"
+                    >
+                      {showResetForm ? 'Back to password sign-in' : 'Forgot password?'}
+                    </button>
+                  )}
                 </form>
               )}
 
               <button
                 type="button"
-                onClick={onContinueGuest}
-                className="w-full h-10 inline-flex items-center justify-center gap-1.5 px-4 rounded-2xl text-xs font-semibold text-zinc-600 hover:text-[#0B0B0B] transition-all cursor-pointer"
+                onClick={() => setShowGlobalGuide(true)}
+                data-testid="open-global-auth-guide-btn"
+                className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-4 rounded-2xl text-[11px] font-semibold text-zinc-600 hover:text-[#0B0B0B] transition-all cursor-pointer"
               >
-                <span>Explore live space as guest</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                <Globe2 className="w-3.5 h-3.5 text-[#B3001B]" aria-hidden="true" />
+                <span>Global sign-in setup guide</span>
               </button>
             </div>
 
             <div className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#F5F5F7] text-[11px] text-zinc-600 leading-relaxed">
               <ShieldCheck className="w-4 h-4 text-[#0B0B0B] shrink-0 mt-0.5" aria-hidden="true" />
               <p>
-                Verified sign-in protects every post, comment, endorsement, and connection. Your email stays private and is never shown publicly.
+                Verified member sign-in is required to protect every post, comment, message, and connection. Your email stays private and is never shown publicly.
               </p>
             </div>
           </div>
@@ -477,6 +530,41 @@ export function AuthPage({
       <p className="w-full max-w-6xl mx-auto text-center text-[11px] text-zinc-500 pt-1">
         Core Joint · Built and developed by Rupal Technologies Limited
       </p>
+
+      {showGlobalGuide && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Global authentication setup guide"
+          onClick={() => setShowGlobalGuide(false)}
+        >
+          <div
+            className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-5 shadow-rupal-lg sm:p-7"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#0B0B0B]">
+                  Global Authentication Setup
+                </h2>
+                <p className="text-xs text-[#71717A]">
+                  Enable seamless Google & Email sign-in across every domain worldwide.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGlobalGuide(false)}
+                aria-label="Close setup guide"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F5F5F7] text-[#52525B] hover:text-[#0B0B0B]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <GlobalAuthGuide compact />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

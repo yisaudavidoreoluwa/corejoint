@@ -17,6 +17,8 @@ import {
   agentCache,
   buildAgentStatusPayload,
   fetchExternalComments,
+  fetchFullArticleContent,
+  findCachedWebPostById,
   getAgentPostsPayload,
   runWebDiscoveryAgent,
 } from './server/webAgentCore.ts';
@@ -117,6 +119,13 @@ app.get('/api/agent/comments', commentsLimiter, async (req: Request, res: Respon
   res.status(result.status).json(result.body);
 });
 
+app.get('/api/agent/post-content', commentsLimiter, async (req: Request, res: Response) => {
+  const sourceUrl = typeof req.query.url === 'string' ? req.query.url : '';
+  const sourceName = typeof req.query.source === 'string' ? req.query.source : '';
+  const result = await fetchFullArticleContent(sourceUrl, sourceName);
+  res.status(result.status).json(result.body);
+});
+
 app.post('/api/agent/sync', syncLimiter, async (req: Request, res: Response) => {
   const topic = cleanText(req.body?.topic, 100);
   try {
@@ -157,9 +166,38 @@ async function startServer() {
     process.env.NODE_ENV === 'production' ||
     process.env.npm_lifecycle_event === 'start';
 
+  function injectShareMeta(html: string, postId: string): string {
+    const post = findCachedWebPostById(postId);
+    if (!post) return html;
+    const esc = (s: string) =>
+      s
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const title = esc(`${post.title} — Core Joint`);
+    const desc = esc(post.body.replace(/\s+/g, ' ').slice(0, 180));
+    const img =
+      post.imageUrl && /^https:\/\//i.test(post.imageUrl)
+        ? esc(post.imageUrl)
+        : '';
+    let out = html
+      .replace(/<title>[\s\S]*?<\/title>/i, `<title>${title}</title>`)
+      .replace(/<meta name="description" content="[^"]*"\s*\/?>/i, `<meta name="description" content="${desc}" />`)
+      .replace(/<meta property="og:title" content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${title}" />`)
+      .replace(/<meta property="og:description" content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${desc}" />`);
+    if (img) {
+      out = out.replace(
+        '</head>',
+        `  <meta property="og:image" content="${img}" />\n    <meta name="twitter:image" content="${img}" />\n    <meta property="twitter:title" content="${title}" />\n    <meta property="twitter:description" content="${desc}" />\n  </head>`,
+      );
+    }
+    return out;
+  }
+
   if (isProd) {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { index: false }));
     app.use((req: Request, res: Response) => {
       if (req.path.startsWith('/api/')) {
         res.status(404).json({ error: 'API route not found.' });
@@ -167,7 +205,13 @@ async function startServer() {
       }
       const indexFile = path.join(distPath, 'index.html');
       if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
+        const postId = typeof req.query.post === 'string' ? req.query.post : '';
+        if (postId) {
+          const rawHtml = fs.readFileSync(indexFile, 'utf8');
+          res.type('html').send(injectShareMeta(rawHtml, postId));
+        } else {
+          res.sendFile(indexFile);
+        }
       } else {
         res.status(404).send('Build output not found.');
       }

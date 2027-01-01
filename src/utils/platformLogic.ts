@@ -8,10 +8,12 @@ import type {
   FeedPost,
   FundingStage,
   MemberProfile,
+  NotificationItem,
   PartnerPlan,
   PlatformSettings,
   PostCategory,
   PostComment,
+  RecentInteractionSignal,
   RoleMetric,
   SponsorTier,
   TimelineBucket,
@@ -293,6 +295,25 @@ export function formatRelativeTime(timestampMs: number, nowMs: number = Date.now
   return new Date(timestampMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+/**
+ * Formats the exact original creation date and time (e.g. "Jan 1, 2027 · 2:15 PM")
+ * so Core Joint timestamps always match the original third-party or member post.
+ */
+export function formatExactDateTime(timestampMs: number): string {
+  if (!timestampMs || !Number.isFinite(timestampMs)) return '';
+  const date = new Date(timestampMs);
+  const datePart = date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const timePart = date.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return `${datePart} · ${timePart}`;
+}
+
 export function getInitials(name: string): string {
   return name
     .trim()
@@ -543,6 +564,7 @@ export interface AlgorithmicRankParams {
   personaLabel?: string;
   interests?: string[];
   lastViewedPostMs: number;
+  recentInteractions?: RecentInteractionSignal[];
   nowMs?: number;
 }
 
@@ -585,6 +607,28 @@ export function rankFeedAlgorithmically(
     .map((item) => item.trim().toLowerCase())
     .filter(Boolean);
 
+  // Build dynamic affinity maps from the user's recently interacted posts
+  const interactedCategoryScore = new Map<PostCategory, number>();
+  const interactedAuthorScore = new Map<string, number>();
+  const interactedTagScore = new Map<string, number>();
+  const interactedPostIds = new Set<string>();
+  const recent = (params.recentInteractions || []).slice(0, 25);
+  recent.forEach((sig, index) => {
+    interactedPostIds.add(sig.postId);
+    const recencyDecay = Math.max(0.25, 1 - index * 0.05);
+    const w = Math.max(1, sig.weight || 1) * recencyDecay;
+    interactedCategoryScore.set(sig.category, (interactedCategoryScore.get(sig.category) || 0) + w * 4);
+    if (sig.authorId) {
+      interactedAuthorScore.set(sig.authorId, (interactedAuthorScore.get(sig.authorId) || 0) + w * 5);
+    }
+    for (const t of sig.tags || []) {
+      const key = t.trim().toLowerCase();
+      if (key) {
+        interactedTagScore.set(key, (interactedTagScore.get(key) || 0) + w * 6);
+      }
+    }
+  });
+
   const scorePost = (post: FeedPost): number => {
     const categoryBoost = ROLE_CATEGORY_WEIGHTS[personaKey][post.category] ?? 15;
     const authorBoost = ROLE_AUTHOR_AFFINITY[personaKey][post.authorRole] ?? 10;
@@ -600,6 +644,21 @@ export function rankFeedAlgorithmically(
     }
     interestBoost = Math.min(interestBoost, 42);
 
+    // Recent-interaction affinity boost (only promotes OTHER related discussions, never self-boosts)
+    const isAlreadyInteracted = interactedPostIds.has(post.postId);
+    let interactionBoost = 0;
+    if (!isAlreadyInteracted) {
+      interactionBoost = interactedCategoryScore.get(post.category) || 0;
+      interactionBoost += interactedAuthorScore.get(post.authorId) || 0;
+      for (const tag of post.tags) {
+        const key = tag.trim().toLowerCase();
+        interactionBoost += interactedTagScore.get(key) || 0;
+      }
+      interactionBoost = Math.min(interactionBoost, 45);
+    }
+    // Lightly lower already-interacted exact post so fresh related discussions rise up
+    const alreadyInteractedPenalty = isAlreadyInteracted ? 8 : 0;
+
     // Engagement signal (log-scaled so viral web threads don't drown out fresh community posts)
     const engagementRaw = Math.max(0, post.likesCount) + Math.max(0, post.commentsCount) * 2.2;
     const engagementBoost = Math.min(28, Math.log10(engagementRaw + 1) * 16);
@@ -611,7 +670,16 @@ export function rankFeedAlgorithmically(
     const ageHours = Math.max(0, (nowMs - post.createdAtMs) / (1000 * 60 * 60));
     const recencyBoost = 40 / (1 + ageHours / 18);
 
-    return categoryBoost + authorBoost + interestBoost + engagementBoost + sourceBoost + recencyBoost;
+    return (
+      categoryBoost +
+      authorBoost +
+      interestBoost +
+      interactionBoost +
+      engagementBoost +
+      sourceBoost +
+      recencyBoost -
+      alreadyInteractedPenalty
+    );
   };
 
   const unseenIds = new Set<string>();
@@ -875,4 +943,165 @@ export function synthesizeVirtualMembersFromPosts(
   }
 
   return synthesized;
+}
+
+/**
+ * Resolves a comment/reply author to the exact same canonical profile ID as the post author
+ * (handles matching names/handles from synced third-party author replies and native comments).
+ */
+export function resolveCanonicalAuthorId(
+  comment: { authorId?: string; authorName?: string },
+  post: FeedPost,
+  members: MemberProfile[] = [],
+): string {
+  const rawName = (comment.authorName || '').trim().toLowerCase();
+  const postAuthorName = (post.authorName || '').trim().toLowerCase();
+  const postOriginalPoster = (post.originalPoster || '').trim().toLowerCase();
+
+  // Exact match to the post author (native or synced third-party reply)
+  if (
+    (comment.authorId && comment.authorId === post.authorId) ||
+    (rawName && (rawName === postAuthorName || (postOriginalPoster && rawName === postOriginalPoster)))
+  ) {
+    return post.authorId;
+  }
+
+  // Known member match by id
+  if (comment.authorId && !comment.authorId.startsWith('ext_')) {
+    const exactMember = members.find((m) => m.userId === comment.authorId);
+    if (exactMember) return exactMember.userId;
+    return comment.authorId;
+  }
+
+  // Match by displayName or handle across existing members
+  if (rawName) {
+    const cleanHandle = rawName.replace(/[^a-z0-9_]/g, '');
+    const byName = members.find(
+      (m) =>
+        m.displayName.trim().toLowerCase() === rawName ||
+        (cleanHandle.length >= 2 && m.handle.trim().toLowerCase() === cleanHandle),
+    );
+    if (byName) return byName.userId;
+  }
+
+  // Deterministic virtual member ID fallback
+  const fallbackSlug = (comment.authorName || 'member')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 32);
+  return comment.authorId || `web_author_${fallbackSlug || 'member'}`;
+}
+
+export function buildNotificationItems(params: {
+  currentUserId: string;
+  connections: ConnectionRecord[];
+  conversations: ChatConversation[];
+  posts: FeedPost[];
+  commentsByPost: Record<string, PostComment[]>;
+  readIds: string[];
+}): NotificationItem[] {
+  const { currentUserId, connections, conversations, posts, commentsByPost, readIds } = params;
+  const readSet = new Set(readIds);
+  const items: NotificationItem[] = [];
+
+  // Incoming pending connection requests
+  for (const conn of connections) {
+    if (conn.status === 'pending' && conn.toUserId === currentUserId) {
+      const id = `conn_req_${conn.connectionId}`;
+      items.push({
+        id,
+        kind: 'connection',
+        title: `${conn.fromName} wants to connect`,
+        body: conn.note || `${ROLE_LABELS[conn.fromRole]} invited you to connect on Core Joint.`,
+        createdAtMs: conn.updatedAtMs || conn.createdAtMs,
+        read: readSet.has(id),
+        targetView: 'connections',
+        userId: conn.fromUserId,
+      });
+    } else if (conn.status === 'accepted' && conn.fromUserId === currentUserId) {
+      const id = `conn_acc_${conn.connectionId}`;
+      items.push({
+        id,
+        kind: 'connection',
+        title: `${conn.toName} accepted your request`,
+        body: 'You can now exchange direct messages and files.',
+        createdAtMs: conn.updatedAtMs || conn.createdAtMs,
+        read: readSet.has(id),
+        targetView: 'messages',
+        userId: conn.toUserId,
+      });
+    }
+  }
+
+  // Unread direct messages
+  for (const convo of conversations) {
+    const unread = getUnreadCountForConversation(convo, currentUserId);
+    if (unread > 0) {
+      const isA = convo.participantAId === currentUserId;
+      const otherName = isA ? convo.participantBName : convo.participantAName;
+      const otherId = isA ? convo.participantBId : convo.participantAId;
+      const id = `msg_${convo.conversationId}_${convo.lastMessageAtMs}`;
+      items.push({
+        id,
+        kind: 'message',
+        title: `${otherName} sent ${unread} message${unread > 1 ? 's' : ''}`,
+        body: convo.lastMessageText || 'Open direct messages to read.',
+        createdAtMs: convo.lastMessageAtMs,
+        read: readSet.has(id),
+        targetView: 'messages',
+        conversationId: convo.conversationId,
+        userId: otherId,
+      });
+    }
+  }
+
+  // Comments & direct replies on user's posts or user's comments
+  for (const [postId, comments] of Object.entries(commentsByPost)) {
+    const post = posts.find((p) => p.postId === postId);
+    if (!post) continue;
+    for (const c of comments) {
+      if (c.authorId === currentUserId) continue;
+      const isReplyToMe = c.replyToAuthorId === currentUserId;
+      const isCommentOnMyPost = post.authorId === currentUserId;
+      if (!isReplyToMe && !isCommentOnMyPost) continue;
+      const id = `cmt_${c.commentId}`;
+      items.push({
+        id,
+        kind: isReplyToMe ? 'reply' : 'comment',
+        title: isReplyToMe
+          ? `${c.authorName} replied to your comment`
+          : `${c.authorName} commented on your post`,
+        body: c.body.slice(0, 120),
+        createdAtMs: c.createdAtMs,
+        read: readSet.has(id),
+        targetView: 'post-detail',
+        postId,
+        userId: c.authorId,
+      });
+    }
+  }
+
+  // Fresh third-party discovered posts (top 5 newest)
+  const freshWeb = posts
+    .filter((p) => p.source === 'web')
+    .sort((a, b) => b.createdAtMs - a.createdAtMs)
+    .slice(0, 5);
+  for (const post of freshWeb) {
+    const id = `web_${post.postId}`;
+    items.push({
+      id,
+      kind: 'post',
+      title: `New from ${post.authorName}`,
+      body: post.title,
+      createdAtMs: post.createdAtMs,
+      read: readSet.has(id),
+      targetView: 'post-detail',
+      postId: post.postId,
+      userId: post.authorId,
+    });
+  }
+
+  return items.sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, 30);
 }

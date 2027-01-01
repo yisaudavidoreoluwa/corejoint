@@ -5,14 +5,13 @@ import {
   Bookmark,
   Check,
   Download,
-  ExternalLink,
   FileText,
   Flame,
-  Globe,
   Handshake,
+  Loader2,
   MessageCircle,
   MessageSquare,
-  RefreshCw,
+  Reply,
   Send,
   Share2,
   TrendingUp,
@@ -20,14 +19,16 @@ import {
   X,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
-import { fetchExternalComments } from '../services/aiClient';
+import { fetchExternalComments, fetchFullPostContent } from '../services/aiClient';
 import { fetchPostAttachment } from '../services/firestoreService';
 import { formatFileSize, resolveMedia, triggerSafeDownload } from '../utils/mediaUtils';
 import {
   buildPostShareUrl,
   CATEGORY_LABELS,
+  formatExactDateTime,
   formatRelativeTime,
   isSafeHttpsUrl,
+  resolveCanonicalAuthorId,
   ROLE_LABELS,
   sortCommentsChronological,
   validateCommentPayload,
@@ -35,6 +36,7 @@ import {
 import type {
   ExternalComment,
   FeedPost,
+  MemberProfile,
   PostComment,
   UserRole,
 } from '../types/platform';
@@ -62,17 +64,22 @@ interface PostDetailViewProps {
   onToggleBack: (post: FeedPost) => void;
   onToggleCollab: (post: FeedPost) => void;
   onToggleBookmark: (postId: string) => void;
-  onAddComment: (postId: string, body: string) => Promise<void>;
+  onAddComment: (
+    postId: string,
+    body: string,
+    replyMeta?: { parentCommentId?: string; replyToAuthorId?: string; replyToAuthorName?: string },
+  ) => Promise<void>;
   onRoastPitch: (post: FeedPost) => void;
   onConnectAuthor: (post: FeedPost) => void;
   onMessageAuthor: (post: FeedPost) => void;
   onOpenProfile: (userId: string) => void;
+  onSharePost?: (post: FeedPost) => void;
+  members?: MemberProfile[];
   onToast: (message: string, tone?: 'dark' | 'crimson') => void;
 }
 
 export function PostDetailView({
   post,
-  allPosts,
   comments,
   isLiked,
   isBacked,
@@ -84,11 +91,9 @@ export function PostDetailView({
   resolvedMediaBlobUrl,
   externalComments: externalCommentsProp,
   externalCommentsLoading: externalCommentsLoadingProp,
-  externalCommentsSyncedAtMs: externalCommentsSyncedAtMsProp,
   externalCommentsError: externalCommentsErrorProp,
   onRefreshExternalComments,
   onBack,
-  onSelectPost,
   onToggleLike,
   onToggleBack,
   onToggleCollab,
@@ -98,21 +103,31 @@ export function PostDetailView({
   onConnectAuthor,
   onMessageAuthor,
   onOpenProfile,
+  onSharePost,
+  members = [],
   onToast,
 }: PostDetailViewProps) {
   const isWebPost = post.source === 'web' && isSafeHttpsUrl(post.sourceUrl);
   const [draft, setDraft] = useState('');
+  const [replyTarget, setReplyTarget] = useState<{
+    parentCommentId: string;
+    authorId: string;
+    authorName: string;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [commentError, setCommentError] = useState('');
   const [copiedShare, setCopiedShare] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [downloadingDoc, setDownloadingDoc] = useState(false);
+  const [fullArticleBody, setFullArticleBody] = useState('');
+  const [fullArticleImage, setFullArticleImage] = useState('');
+  const [fullArticlePublishedMs, setFullArticlePublishedMs] = useState<number | null>(null);
+  const [fullArticleLoading, setFullArticleLoading] = useState(false);
 
   // Local fallback external comments state when parent cache isn't supplied
   const [localExtComments, setLocalExtComments] = useState<ExternalComment[]>([]);
   const [localExtLoading, setLocalExtLoading] = useState(false);
   const [localExtError, setLocalExtError] = useState('');
-  const [localExtSyncedAtMs, setLocalExtSyncedAtMs] = useState<number | null>(null);
   const [localExtMessage, setLocalExtMessage] = useState('');
 
   const usesParentCache = externalCommentsProp !== undefined;
@@ -124,10 +139,9 @@ export function PostDetailView({
     try {
       const res = await fetchExternalComments(post.sourceUrl, post.sourceName || '');
       setLocalExtComments(res.comments || []);
-      setLocalExtSyncedAtMs(res.syncedAtMs || Date.now());
       setLocalExtMessage(res.message || '');
     } catch (err) {
-      setLocalExtError(err instanceof Error ? err.message : 'Unable to sync replies right now.');
+      setLocalExtError(err instanceof Error ? err.message : 'Unable to load replies right now.');
     } finally {
       if (!silent) setLocalExtLoading(false);
     }
@@ -142,7 +156,6 @@ export function PostDetailView({
     }
     setLocalExtComments([]);
     setLocalExtError('');
-    setLocalExtSyncedAtMs(null);
     setLocalExtMessage('');
     loadLocalExternalComments(false);
     const timer = window.setInterval(() => loadLocalExternalComments(true), 15_000);
@@ -150,61 +163,91 @@ export function PostDetailView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [post.postId, isWebPost, usesParentCache, loadLocalExternalComments]);
 
+  useEffect(() => {
+    if (!isWebPost || !post.sourceUrl) {
+      setFullArticleBody('');
+      setFullArticleImage('');
+      setFullArticlePublishedMs(null);
+      return;
+    }
+    let cancelled = false;
+    setFullArticleLoading(true);
+    setFullArticleBody('');
+    setFullArticleImage('');
+    setFullArticlePublishedMs(null);
+    fetchFullPostContent(post.sourceUrl, post.sourceName || '')
+      .then((res) => {
+        if (cancelled) return;
+        if (res.fullBody) setFullArticleBody(res.fullBody);
+        if (res.imageUrl) setFullArticleImage(res.imageUrl);
+        if (res.publishedAtMs) setFullArticlePublishedMs(res.publishedAtMs);
+      })
+      .catch(() => {
+        // Keep original post body on failure
+      })
+      .finally(() => {
+        if (!cancelled) setFullArticleLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [post.postId, isWebPost, post.sourceUrl, post.sourceName]);
+
   const extComments = usesParentCache ? (externalCommentsProp || []) : localExtComments;
   const extLoading = usesParentCache ? Boolean(externalCommentsLoadingProp) : localExtLoading;
   const extError = usesParentCache ? (externalCommentsErrorProp || '') : localExtError;
-  const extSyncedAtMs = usesParentCache ? (externalCommentsSyncedAtMsProp ?? null) : localExtSyncedAtMs;
 
-  const effectiveMediaUrl = resolvedMediaBlobUrl || post.mediaUrl || post.imageUrl;
+  const displayCreatedAtMs = fullArticlePublishedMs || post.createdAtMs;
+  const effectiveMediaUrl = resolvedMediaBlobUrl || fullArticleImage || post.mediaUrl || post.imageUrl;
   const media = resolveMedia(effectiveMediaUrl, post.mediaType);
   const sortedComments = useMemo(() => sortCommentsChronological(comments), [comments]);
   const unifiedComments = useMemo(() => {
     return [
-      ...sortedComments.map((c) => ({
-        id: c.commentId,
-        authorId: c.authorId,
-        authorName: c.authorName,
-        authorRole: c.authorRole,
-        body: c.body,
-        createdAtMs: c.createdAtMs,
-        sourceLabel: '' as string,
-        depth: 0,
-      })),
+      ...sortedComments.map((c) => {
+        const canonicalAuthorId = resolveCanonicalAuthorId(c, post, members);
+        return {
+          id: c.commentId,
+          authorId: canonicalAuthorId,
+          authorName: c.authorName,
+          authorRole: c.authorRole,
+          body: c.body,
+          createdAtMs: c.createdAtMs,
+          sourceLabel: '' as string,
+          replyToAuthorName: c.replyToAuthorName || '',
+          parentCommentId: c.parentCommentId || '',
+          isPostAuthor: canonicalAuthorId === post.authorId,
+          depth: c.parentCommentId ? 1 : 0,
+        };
+      }),
       ...extComments.map((ext) => {
-        const handle = ext.authorName.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 22) || 'member';
+        const canonicalAuthorId = resolveCanonicalAuthorId(
+          { authorName: ext.authorName },
+          post,
+          members,
+        );
         return {
           id: ext.commentId,
-          authorId: `web_comment_${handle}`,
+          authorId: canonicalAuthorId,
           authorName: ext.authorName,
-          authorRole: 'founder' as UserRole,
+          authorRole: (canonicalAuthorId === post.authorId ? post.authorRole : 'founder') as UserRole,
           body: ext.body,
           createdAtMs: ext.createdAtMs,
           sourceLabel: ext.sourceName || post.sourceName || 'Community',
+          replyToAuthorName: '',
+          parentCommentId: '',
+          isPostAuthor: canonicalAuthorId === post.authorId,
           depth: Math.min(ext.depth || 0, 2),
         };
       }),
     ].sort((a, b) => a.createdAtMs - b.createdAtMs);
-  }, [sortedComments, extComments, post.sourceName]);
+  }, [sortedComments, extComments, post, members]);
   const isOwnPost = post.authorId === currentUserId;
 
-  const relatedPosts = useMemo(() => {
-    const tagSet = new Set(post.tags.map((t) => t.toLowerCase()));
-    return allPosts
-      .filter((p) => p.postId !== post.postId && !p.isHidden)
-      .map((p) => {
-        let score = p.category === post.category ? 3 : 0;
-        if (p.authorRole === post.authorRole) score += 1;
-        for (const t of p.tags) {
-          if (tagSet.has(t.toLowerCase())) score += 2;
-        }
-        return { post: p, score };
-      })
-      .sort((a, b) => b.score - a.score || b.post.createdAtMs - a.post.createdAtMs)
-      .slice(0, 4)
-      .map((entry) => entry.post);
-  }, [allPosts, post]);
-
   const handleShare = async () => {
+    if (onSharePost) {
+      onSharePost(fullArticleImage ? { ...post, imageUrl: fullArticleImage, mediaUrl: fullArticleImage } : post);
+      return;
+    }
     const shareUrl = buildPostShareUrl(post.postId);
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -235,6 +278,21 @@ export function PostDetailView({
     }
   };
 
+  const handleStartReply = (comment: {
+    id: string;
+    authorId: string;
+    authorName: string;
+    parentCommentId?: string;
+  }) => {
+    setReplyTarget({
+      parentCommentId: comment.parentCommentId || comment.id,
+      authorId: comment.authorId,
+      authorName: comment.authorName,
+    });
+    const mention = `@${comment.authorName.split(' ')[0]} `;
+    setDraft((prev) => (prev.startsWith('@') ? prev : `${mention}${prev}`));
+  };
+
   const handleSubmitComment = async (e: React.FormEvent) => {
     e.preventDefault();
     const check = validateCommentPayload(draft);
@@ -245,8 +303,19 @@ export function PostDetailView({
     setCommentError('');
     setSubmitting(true);
     try {
-      await onAddComment(post.postId, draft.trim());
+      await onAddComment(
+        post.postId,
+        draft.trim(),
+        replyTarget
+          ? {
+              parentCommentId: replyTarget.parentCommentId,
+              replyToAuthorId: replyTarget.authorId,
+              replyToAuthorName: replyTarget.authorName,
+            }
+          : undefined,
+      );
       setDraft('');
+      setReplyTarget(null);
     } catch (err) {
       setCommentError(err instanceof Error ? err.message : 'Unable to post comment.');
     } finally {
@@ -268,18 +337,6 @@ export function PostDetailView({
         </button>
 
         <div className="flex items-center gap-2">
-          {isWebPost && post.sourceUrl && (
-            <a
-              href={post.sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white text-xs font-semibold text-zinc-700 shadow-rupal-sm hover:text-[#B3001B] transition-all"
-            >
-              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Original link</span>
-              <ExternalLink className="w-3 h-3" aria-hidden="true" />
-            </a>
-          )}
           <button
             type="button"
             onClick={handleShare}
@@ -321,12 +378,7 @@ export function PostDetailView({
             )}
           </div>
           <span className="text-xs text-zinc-500 tabular-nums">
-            {new Date(post.createdAtMs).toLocaleDateString('en-US', {
-              month: 'short',
-              day: 'numeric',
-              year: 'numeric',
-            })}{' '}
-            · {formatRelativeTime(post.createdAtMs)}
+            {formatExactDateTime(displayCreatedAtMs)} · {formatRelativeTime(displayCreatedAtMs)}
           </span>
         </div>
 
@@ -410,39 +462,28 @@ export function PostDetailView({
           </div>
         )}
 
-        {/* Full Post Body */}
-        <div className="text-[15px] sm:text-base leading-relaxed text-zinc-800 whitespace-pre-line max-w-[72ch]">
-          {post.body}
-        </div>
-
-        {post.codeSnippet && (
-          <pre className="bg-[#0B0B0B] text-zinc-100 font-mono text-xs sm:text-[13px] leading-relaxed p-4 sm:p-5 rounded-2xl shadow-rupal-dark overflow-x-auto">
-            <code>{post.codeSnippet}</code>
-          </pre>
-        )}
-
-        {/* Full Media Viewer */}
+        {/* Wide Edge-to-Edge Full Media Viewer */}
         {media.kind === 'image' && (
           <button
             type="button"
             onClick={() => setLightboxOpen(true)}
-            className="block w-full overflow-hidden rounded-2xl bg-[#F5F5F7] shadow-rupal-xs cursor-zoom-in"
+            className="block -mx-4 sm:-mx-8 w-[calc(100%+2rem)] sm:w-[calc(100%+4rem)] overflow-hidden bg-[#F5F5F7] cursor-zoom-in"
           >
             <img
               src={media.src}
               alt={post.title}
               referrerPolicy="no-referrer"
-              className="w-full max-h-[520px] object-contain bg-[#F5F5F7]"
+              className="w-full max-h-[540px] object-cover bg-[#F5F5F7]"
             />
           </button>
         )}
         {media.kind === 'video' && (
-          <div className="overflow-hidden rounded-2xl bg-[#0B0B0B] shadow-rupal-xs">
-            <video src={media.src} controls playsInline className="w-full max-h-[480px]" />
+          <div className="-mx-4 sm:-mx-8 w-[calc(100%+2rem)] sm:w-[calc(100%+4rem)] overflow-hidden bg-[#0B0B0B]">
+            <video src={media.src} controls playsInline className="w-full max-h-[520px]" />
           </div>
         )}
         {media.kind === 'embed' && (
-          <div className="overflow-hidden rounded-2xl bg-[#0B0B0B] aspect-[16/9] w-full shadow-rupal-xs">
+          <div className="-mx-4 sm:-mx-8 w-[calc(100%+2rem)] sm:w-[calc(100%+4rem)] overflow-hidden bg-[#0B0B0B] aspect-[16/9]">
             <iframe
               src={media.src}
               title={post.title}
@@ -451,6 +492,25 @@ export function PostDetailView({
               allowFullScreen
             />
           </div>
+        )}
+
+        {/* Full Post Body (Fetched In-App for Third-Party Posts) */}
+        <div className="space-y-3">
+          {fullArticleLoading && (
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#F5F5F7] px-3.5 py-1.5 text-xs font-semibold text-zinc-600">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B3001B]" aria-hidden="true" />
+              <span>Loading full article inside Core Joint...</span>
+            </div>
+          )}
+          <div className="text-[15px] sm:text-base leading-relaxed text-zinc-800 whitespace-pre-line max-w-[74ch]">
+            {fullArticleBody || post.body}
+          </div>
+        </div>
+
+        {post.codeSnippet && (
+          <pre className="bg-[#0B0B0B] text-zinc-100 font-mono text-xs sm:text-[13px] leading-relaxed p-4 sm:p-5 rounded-2xl shadow-rupal-dark overflow-x-auto">
+            <code>{post.codeSnippet}</code>
+          </pre>
         )}
 
         {/* Attached Document / Pitch Deck Card */}
@@ -559,32 +619,35 @@ export function PostDetailView({
               <span>Discussion ({unifiedComments.length})</span>
             </span>
           </div>
-
-          {isWebPost && (
-            <button
-              type="button"
-              onClick={() =>
-                usesParentCache && onRefreshExternalComments
-                  ? onRefreshExternalComments(post)
-                  : loadLocalExternalComments(false)
-              }
-              disabled={extLoading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F5F7] text-xs font-semibold text-[#0B0B0B] hover:text-[#B3001B] cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${extLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
-              <span>{extSyncedAtMs ? `Synced ${formatRelativeTime(extSyncedAtMs)}` : 'Refresh replies'}</span>
-            </button>
-          )}
         </div>
 
         <div className="space-y-4">
           <form onSubmit={handleSubmitComment} className="space-y-2">
+            {replyTarget && (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#FDF2F4] px-3.5 py-2 text-xs">
+                <span className="text-zinc-700">
+                  Replying to <strong className="text-[#B3001B]">@{replyTarget.authorName}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setReplyTarget(null)}
+                  aria-label="Cancel reply"
+                  className="text-zinc-500 hover:text-[#0B0B0B] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
             <div className="flex gap-2">
               <input
                 type="text"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Share thoughtful feedback, a question, or an intro..."
+                placeholder={
+                  replyTarget
+                    ? `Reply to ${replyTarget.authorName}...`
+                    : 'Share thoughtful feedback, a question, or an intro...'
+                }
                 className="flex-1 min-w-0 px-4 py-3 text-sm rounded-2xl bg-[#F5F5F7] shadow-rupal-xs focus:bg-white focus:shadow-rupal-sm outline-none transition-all"
               />
               <button
@@ -606,7 +669,7 @@ export function PostDetailView({
           )}
 
           {extLoading && unifiedComments.length === 0 && (
-            <p className="text-sm text-zinc-500 py-4">Loading synced replies...</p>
+            <p className="text-sm text-zinc-500 py-4">Loading replies...</p>
           )}
 
           {!extLoading && unifiedComments.length === 0 && (
@@ -641,13 +704,33 @@ export function PostDetailView({
                       >
                         {comment.authorName}
                       </button>
+                      {comment.isPostAuthor && (
+                        <span className="rounded bg-[#FDF2F4] px-1.5 py-0.5 text-[10px] font-bold text-[#B3001B]">
+                          Author
+                        </span>
+                      )}
                       <span className="text-zinc-500">
                         {comment.sourceLabel || ROLE_LABELS[comment.authorRole]}
                       </span>
                       <span className="text-zinc-300">·</span>
-                      <span className="text-zinc-500 tabular-nums">{formatRelativeTime(comment.createdAtMs)}</span>
+                      <span className="text-zinc-500 tabular-nums" title={formatExactDateTime(comment.createdAtMs)}>
+                        {formatExactDateTime(comment.createdAtMs)}
+                      </span>
                     </div>
+                    {comment.replyToAuthorName && (
+                      <p className="text-[11px] font-semibold text-[#B3001B]">
+                        Replying to @{comment.replyToAuthorName}
+                      </p>
+                    )}
                     <p className="text-sm text-zinc-800 leading-relaxed whitespace-pre-line">{comment.body}</p>
+                    <button
+                      type="button"
+                      onClick={() => handleStartReply(comment)}
+                      className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-zinc-500 hover:text-[#B3001B] transition-colors cursor-pointer"
+                    >
+                      <Reply className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Reply</span>
+                    </button>
                   </div>
                 </div>
               ))}
@@ -655,31 +738,6 @@ export function PostDetailView({
           )}
         </div>
       </section>
-
-      {/* Related Discussions */}
-      {relatedPosts.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="font-display font-bold text-base text-[#0B0B0B] px-1">Related Discussions</h2>
-          <div className="grid sm:grid-cols-2 gap-3">
-            {relatedPosts.map((rel) => (
-              <button
-                key={rel.postId}
-                type="button"
-                onClick={() => onSelectPost(rel)}
-                className="p-4 rounded-2xl bg-white shadow-rupal-sm hover:shadow-rupal-md transition-all text-left space-y-1.5 cursor-pointer group"
-              >
-                <p className="text-[11px] font-semibold text-[#B3001B]">
-                  {CATEGORY_LABELS[rel.category]} · {ROLE_LABELS[rel.authorRole]}
-                </p>
-                <p className="font-display font-bold text-sm text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors line-clamp-2">
-                  {rel.title}
-                </p>
-                <p className="text-xs text-zinc-500">{rel.authorName} · {formatRelativeTime(rel.createdAtMs)}</p>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
 
       {lightboxOpen && media.kind === 'image' && (
         <div

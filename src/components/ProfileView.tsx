@@ -6,6 +6,7 @@ import {
   Check,
   Edit3,
   Image as ImageIcon,
+  LogOut,
   MapPin,
   MessageCircle,
   Trash2,
@@ -64,6 +65,7 @@ interface ProfileViewProps {
   externalCommentsByPost?: Record<string, ExternalComment[]>;
   externalCommentsLoadingMap?: Record<string, boolean>;
   onSyncExternalComments?: (post: FeedPost) => void;
+  onSignOut?: () => void;
 }
 
 export function ProfileView({
@@ -92,6 +94,7 @@ export function ProfileView({
   externalCommentsByPost = {},
   externalCommentsLoadingMap = {},
   onSyncExternalComments,
+  onSignOut,
 }: ProfileViewProps) {
   const isOwnProfile = member.userId === currentUser.userId;
   const [activeTab, setActiveTab] = useState<'posts' | 'pitches' | 'saved'>('posts');
@@ -413,15 +416,6 @@ export function ProfileView({
             <div className="flex flex-wrap items-center gap-2.5">
               {isOwnProfile ? (
                 <>
-                  {!isSignedIn && (
-                    <button
-                      type="button"
-                      onClick={onOpenAuth}
-                      className="px-5 py-2.5 rounded-xl bg-[#B3001B] text-white text-xs font-semibold shadow-rupal-crimson hover:bg-[#900016] transition-all cursor-pointer"
-                    >
-                      Sign In / Sync
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => setEditing((prev) => !prev)}
@@ -439,6 +433,16 @@ export function ProfileView({
                       </>
                     )}
                   </button>
+                  {onSignOut && (
+                    <button
+                      type="button"
+                      onClick={onSignOut}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F5F5F7] text-xs font-semibold text-[#B3001B] shadow-rupal-xs hover:bg-[#B3001B] hover:text-white transition-all cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Log Out</span>
+                    </button>
+                  )}
                 </>
               ) : (
                 <>

@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   ArrowUp,
-  BarChart3,
   ExternalLink,
   Flame,
   Handshake,
   Home,
   LogIn,
   LogOut,
+  Menu,
   MessageCircle,
   Plus,
   RefreshCw,
@@ -16,6 +16,7 @@ import {
   Search,
   Shield,
   Sparkles,
+  User as UserIcon,
   UserCheck,
   Users,
   X,
@@ -23,6 +24,7 @@ import {
 import {
   auth,
   isFirebaseConfigured,
+  resetUserPassword,
   signInWithEmail,
   signInWithGoogle,
   signOutUser,
@@ -77,6 +79,7 @@ import {
 } from './services/firestoreService';
 import {
   ADMIN_EMAIL,
+  buildNotificationItems,
   computeCommunityStats,
   computeEcosystemPresence,
   DEFAULT_PLATFORM_SETTINGS,
@@ -114,6 +117,9 @@ import { AdminView } from './components/AdminView';
 import { QuickComposerCard } from './components/QuickComposerCard';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { ThemeToggle } from './components/ThemeToggle';
+import { NotificationBell } from './components/NotificationBell';
+import { SharePostModal } from './components/SharePostModal';
 import { fetchAgentPosts, fetchExternalComments, triggerAgentSync } from './services/aiClient';
 import type {
   AdminAuditLog,
@@ -128,6 +134,7 @@ import type {
   FileAttachmentPayload,
   InquiryStatus,
   MemberProfile,
+  NotificationItem,
   OnboardingPreferences,
   PartnerInquiry,
   PartnerPlan,
@@ -135,7 +142,9 @@ import type {
   PostCategory,
   PostComment,
   PostReactionState,
+  RecentInteractionSignal,
   SponsorSlot,
+  ThemeMode,
   UserRole,
 } from './types/platform';
 
@@ -162,17 +171,14 @@ const SIDEBAR_NAV_ITEMS: { id: AppView; label: string; shortLabel?: string; icon
   { id: 'messages', label: 'Messages', shortLabel: 'Chat', icon: MessageCircle },
   { id: 'people', label: 'People', icon: Users },
   { id: 'ai-lab', label: 'AI Lab', shortLabel: 'AI Lab', icon: Sparkles },
-  { id: 'analytics', label: 'Analytics', shortLabel: 'Stats', icon: BarChart3 },
   { id: 'connections', label: 'Network', icon: UserCheck },
 ];
 
 const MOBILE_NAV_ITEMS: { id: AppView; label: string; shortLabel?: string; icon: typeof Home }[] = [
   { id: 'feed', label: 'Feed', icon: Home },
-  { id: 'pitches', label: 'Pitches', icon: Rocket },
   { id: 'messages', label: 'Chat', shortLabel: 'Chat', icon: MessageCircle },
-  { id: 'people', label: 'People', icon: Users },
-  { id: 'ai-lab', label: 'AI Lab', shortLabel: 'AI Lab', icon: Sparkles },
   { id: 'connections', label: 'Network', icon: UserCheck },
+  { id: 'profile', label: 'Profile', icon: UserIcon },
 ];
 
 const FEED_TABS: { value: PostCategory | 'all' | 'web'; label: string; shortLabel?: string }[] = [
@@ -222,6 +228,9 @@ const PREFS_KEY = 'core_joint_prefs_v1';
 const POST_REACTIONS_KEY = 'core_joint_post_reactions_v1';
 const FEED_CURSOR_PREFIX = 'core_joint_feed_cursor_v1_';
 const GUEST_CHAT_KEY = 'core_joint_guest_chat_v1';
+const THEME_KEY = 'cj_theme';
+const NOTIF_READ_KEY = 'cj_notif_read_v1';
+const RECENT_INTERACTIONS_KEY = 'cj_recent_interactions_v1';
 const INITIAL_VISIBLE_POSTS = 10;
 const LOAD_MORE_STEP = 8;
 
@@ -339,7 +348,6 @@ export default function App() {
       initialViewParam === 'messages' ||
       initialViewParam === 'people' ||
       initialViewParam === 'ai-lab' ||
-      initialViewParam === 'analytics' ||
       initialViewParam === 'connections' ||
       initialViewParam === 'profile' ||
       initialViewParam === 'partner' ||
@@ -402,6 +410,15 @@ export default function App() {
       return { backedIds: [], collabIds: [] };
     }
   });
+  const [recentInteractions, setRecentInteractions] = useState<RecentInteractionSignal[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(RECENT_INTERACTIONS_KEY);
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(parsed) ? (parsed as RecentInteractionSignal[]).slice(0, 25) : [];
+    } catch {
+      return [];
+    }
+  });
   const [members, setMembers] = useState<MemberProfile[]>(SEED_MEMBERS);
   const [commentsByPost, setCommentsByPost] = useState<Record<string, PostComment[]>>(SEED_COMMENTS);
   const [expandedCloudPostIds, setExpandedCloudPostIds] = useState<string[]>([]);
@@ -430,8 +447,42 @@ export default function App() {
     tags?: string;
   } | null>(null);
   const [roastTarget, setRoastTarget] = useState<FeedPost | null>(null);
+  const [shareTarget, setShareTarget] = useState<FeedPost | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    if (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')) {
+      return 'dark';
+    }
+    try {
+      return window.localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const [readNotifIds, setReadNotifIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(NOTIF_READ_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
   const [notice, setNotice] = useState<{ text: string; tone: 'default' | 'error' } | null>(null);
   const preferredRoleRef = useRef<UserRole>('founder');
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
+      document.documentElement.classList.toggle('dark', next === 'dark');
+      try {
+        window.localStorage.setItem(THEME_KEY, next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const showNotice = (text: string, tone: 'default' | 'error' = 'default') => {
     setNotice({ text, tone });
@@ -504,16 +555,15 @@ export default function App() {
     };
   }, []);
 
-  // Load saved guest state on mount
+  // Load saved local preferences on mount (never load stagnant seed posts)
   useEffect(() => {
     const saved = readGuestState();
-    if (saved.profile) setProfile(saved.profile);
-    if (saved.posts && saved.posts.length > 0) setPosts(saved.posts);
-    if (saved.comments) setCommentsByPost(saved.comments);
+    if (saved.posts && saved.posts.length > 0) {
+      const nonSeed = saved.posts.filter((p) => p.source !== 'seed' && !p.postId.startsWith('seed_'));
+      if (nonSeed.length > 0) setPosts(nonSeed);
+    }
     if (saved.likedIds) setLikedIds(saved.likedIds);
     if (saved.bookmarkedIds) setBookmarkedIds(saved.bookmarkedIds);
-    if (saved.connections) setConnections(saved.connections);
-    if (saved.aiHistory) setAiHistory(saved.aiHistory);
   }, []);
 
   // Persist local guest chat threads & messages across reloads (never writes cloud threads)
@@ -591,12 +641,39 @@ export default function App() {
         setFeedBaselineMs(readSavedCursor(user.uid));
         setShowAuthPage(false);
         if (isNewUser) {
-          showNotice(`Welcome to Core Joint, ${userProf.displayName}. Real-time sync is active.`);
+          showNotice(`Welcome to Core Joint, ${userProf.displayName}.`);
         }
       } catch (err) {
+        const now = Date.now();
+        const rawHandle = (user.email?.split('@')[0] || user.displayName || 'builder')
+          .toLowerCase()
+          .replace(/[^a-z0-9_]/g, '_')
+          .slice(0, 22);
+        const fallbackRole = preferredRoleRef.current || 'founder';
+        setProfile({
+          userId: user.uid,
+          visibility: 'public',
+          displayName: user.displayName || user.email?.split('@')[0] || 'Core Joint Builder',
+          handle: rawHandle.length >= 2 ? rawHandle : 'builder',
+          role: fallbackRole,
+          headline: `${ROLE_LABELS[fallbackRole]} on Core Joint`,
+          bio: 'Building ventures and connecting across Core Joint.',
+          focus: 'Startups & Software',
+          seeking: 'Investors, co-builders, and mentors',
+          offering: 'Fresh product feedback',
+          location: 'Global',
+          avatarUrl: user.photoURL || '',
+          createdAtMs: now,
+          updatedAtMs: now,
+        });
         setProfileReadyUid(null);
+        setFeedBaselineMs(readSavedCursor(user.uid));
+        setShowAuthPage(false);
+        const msg = err instanceof Error ? err.message : '';
         showNotice(
-          err instanceof Error ? 'Signed in with partial profile sync.' : 'Cloud sync issue.',
+          msg.toLowerCase().includes('enable firestore') || msg.toLowerCase().includes('cloud sync')
+            ? 'Signed in. Create the Firestore database in Firebase Console to enable live sync.'
+            : 'Signed in with partial profile sync.',
           'error',
         );
       } finally {
@@ -687,6 +764,33 @@ export default function App() {
 
   const isAdmin = Boolean(firebaseUser?.emailVerified && isAdminEmail(firebaseUser.email));
   const showAdminNav = Boolean(isAdminEmail(firebaseUser?.email));
+
+  useEffect(() => {
+    if (activeView === 'analytics' && !showAdminNav) {
+      setActiveView('feed');
+    }
+  }, [activeView, showAdminNav]);
+
+  const recordPostInteraction = useCallback((post: FeedPost | undefined, weight: number) => {
+    if (!post) return;
+    const signal: RecentInteractionSignal = {
+      postId: post.postId,
+      category: post.category,
+      authorId: post.authorId,
+      tags: Array.isArray(post.tags) ? post.tags.slice(0, 6) : [],
+      interactedAtMs: Date.now(),
+      weight,
+    };
+    setRecentInteractions((prev) => {
+      const next = [signal, ...prev.filter((item) => item.postId !== post.postId)].slice(0, 25);
+      try {
+        window.localStorage.setItem(RECENT_INTERACTIONS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
 
   // Admin-only real-time streams (enforced server-side by Firestore rules)
   useEffect(() => {
@@ -884,6 +988,7 @@ export default function App() {
     }
     const merged = new Map<string, FeedPost>();
     for (const p of posts) {
+      if (p.source === 'seed' || p.postId.startsWith('seed_')) continue;
       const resolvedAvatar = memberAvatarById.get(p.authorId);
       merged.set(p.postId, resolvedAvatar ? { ...p, authorAvatarUrl: resolvedAvatar } : p);
     }
@@ -949,6 +1054,61 @@ export default function App() {
     [allConversations, profile.userId],
   );
 
+  const notifications = useMemo<NotificationItem[]>(
+    () =>
+      buildNotificationItems({
+        currentUserId: resolvedProfile.userId,
+        connections,
+        conversations: allConversations,
+        posts: rawAllPosts,
+        commentsByPost,
+        readIds: readNotifIds,
+      }),
+    [resolvedProfile.userId, connections, allConversations, rawAllPosts, commentsByPost, readNotifIds],
+  );
+
+  const persistReadNotifIds = useCallback((ids: string[]) => {
+    const capped = Array.from(new Set(ids)).slice(-120);
+    setReadNotifIds(capped);
+    try {
+      window.localStorage.setItem(NOTIF_READ_KEY, JSON.stringify(capped));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleMarkAllNotificationsRead = useCallback(() => {
+    persistReadNotifIds([...readNotifIds, ...notifications.map((n) => n.id)]);
+  }, [notifications, readNotifIds, persistReadNotifIds]);
+
+  const handleSelectNotification = useCallback(
+    (item: NotificationItem) => {
+      if (!readNotifIds.includes(item.id)) {
+        persistReadNotifIds([...readNotifIds, item.id]);
+      }
+      if (item.targetView === 'post-detail' && item.postId) {
+        const targetPost = rawAllPosts.find((p) => p.postId === item.postId);
+        if (targetPost) {
+          handleOpenPostDetail(targetPost);
+          return;
+        }
+      }
+      if (item.targetView === 'messages' && item.conversationId) {
+        setActiveConversationId(item.conversationId);
+        setActiveView('messages');
+        return;
+      }
+      if (item.targetView === 'connections') {
+        setActiveView('connections');
+        return;
+      }
+      if (item.userId) {
+        handleOpenProfile(item.userId);
+      }
+    },
+    [readNotifIds, persistReadNotifIds, rawAllPosts],
+  );
+
   const stats = useMemo(
     () => computeCommunityStats(allPosts, visibleMembers, connections, profile.userId),
     [allPosts, visibleMembers, connections, profile.userId],
@@ -962,8 +1122,9 @@ export default function App() {
       personaLabel: onboardingPersona,
       interests: onboardingInterests,
       lastViewedPostMs: feedBaselineMs,
+      recentInteractions,
     });
-  }, [allPosts, feedCategory, feedRoleFilter, searchQuery, profile.role, onboardingPersona, onboardingInterests, feedBaselineMs]);
+  }, [allPosts, feedCategory, feedRoleFilter, searchQuery, profile.role, onboardingPersona, onboardingInterests, feedBaselineMs, recentInteractions]);
 
   const visibleFeed = useMemo(
     () => rankedFeed.slice(0, visibleCount),
@@ -1047,7 +1208,7 @@ export default function App() {
       const res = await triggerAgentSync();
       if (res.posts.length > 0) {
         setWebPosts(res.posts);
-        showNotice(`Synced ${res.posts.length} live ecosystem posts.`);
+        showNotice('Feed updated.');
       } else {
         showNotice('Feed is up to date.');
       }
@@ -1219,6 +1380,7 @@ export default function App() {
       setPreviousView(activeView);
     }
     setSelectedPostId(post.postId);
+    recordPostInteraction(post, 1.0);
     if (firebaseUser && post.source === 'cloud') {
       setExpandedCloudPostIds((prev) => (prev.includes(post.postId) ? prev : [...prev, post.postId]));
     }
@@ -1267,7 +1429,7 @@ export default function App() {
     await signInWithGoogle();
     markOnboardingDone();
     setShowAuthPage(false);
-    showNotice('Signed in with Google. Live sync active.');
+    showNotice('Signed in with Google.');
   };
 
   const handleEmailSignIn = async (email: string, password: string, preferredRole: UserRole) => {
@@ -1275,7 +1437,11 @@ export default function App() {
     await signInWithEmail(email, password);
     markOnboardingDone();
     setShowAuthPage(false);
-    showNotice('Signed in. Live sync active.');
+    showNotice('Signed in.');
+  };
+
+  const handleResetPassword = async (email: string) => {
+    await resetUserPassword(email);
   };
 
   const handleEmailSignUp = async (
@@ -1314,8 +1480,10 @@ export default function App() {
     setBookmarkedIds([]);
     setSelectedProfileId(null);
     setSelectedPostId(null);
+    setMobileMenuOpen(false);
+    setShowAuthPage(true);
     navigateView('feed');
-    showNotice('Signed out. Viewing guest preview.');
+    showNotice('Signed out securely.');
   };
 
   const handleOpenComposer = (
@@ -1383,6 +1551,7 @@ export default function App() {
   };
 
   const handleToggleLike = async (post: FeedPost) => {
+    recordPostInteraction(post, 2.0);
     if (post.source === 'web') {
       setWebLikedIds((prev) =>
         prev.includes(post.postId)
@@ -1472,6 +1641,9 @@ export default function App() {
 
   const handleToggleBookmark = async (postId: string) => {
     const exists = bookmarkedIds.includes(postId);
+    if (!exists) {
+      recordPostInteraction(allPosts.find((p) => p.postId === postId), 2.5);
+    }
     const next = exists ? bookmarkedIds.filter((id) => id !== postId) : [...bookmarkedIds, postId];
     setBookmarkedIds(next);
     if (firebaseUser) {
@@ -1495,11 +1667,16 @@ export default function App() {
     setExpandedCloudPostIds((prev) => prev.filter((id) => id !== postId));
   };
 
-  const handleAddComment = async (postId: string, body: string) => {
+  const handleAddComment = async (
+    postId: string,
+    body: string,
+    replyMeta?: { parentCommentId?: string; replyToAuthorId?: string; replyToAuthorName?: string },
+  ) => {
     const post = allPosts.find((p) => p.postId === postId);
+    recordPostInteraction(post, 3.0);
     if (firebaseUser && post?.source === 'cloud') {
       setExpandedCloudPostIds((prev) => (prev.includes(postId) ? prev : [...prev, postId]));
-      const created = await createCloudComment(postId, profile, body);
+      const created = await createCloudComment(postId, profile, body, replyMeta);
       setCommentsByPost((prev) => {
         const list = prev[postId] || [];
         if (list.some((c) => c.commentId === created.commentId)) return prev;
@@ -1516,6 +1693,9 @@ export default function App() {
       authorRole: profile.role,
       body,
       createdAtMs: Date.now(),
+      ...(replyMeta?.parentCommentId ? { parentCommentId: replyMeta.parentCommentId } : {}),
+      ...(replyMeta?.replyToAuthorId ? { replyToAuthorId: replyMeta.replyToAuthorId } : {}),
+      ...(replyMeta?.replyToAuthorName ? { replyToAuthorName: replyMeta.replyToAuthorName } : {}),
     };
     setCommentsByPost((prev) => ({
       ...prev,
@@ -1901,38 +2081,43 @@ export default function App() {
     showNotice(`Updated ${displayName}.`);
   };
 
-  // Onboarding Page (shown on first visit or via ?view=onboarding / Profile)
-  if (showOnboarding) {
+  // Auth initialization splash screen (zero guest access flash)
+  if (!authReady) {
     return (
-      <OnboardingPage
-        initialRole={profile.role}
-        initialInterests={onboardingInterests}
-        onFinishToFeed={(prefs) => {
-          markOnboardingDone(prefs);
-          showNotice('Welcome to Core Joint! Start connecting or drop a quick post.');
-        }}
-        onFinishToAuth={(prefs) => {
-          markOnboardingDone(prefs);
-          setShowAuthPage(true);
-        }}
-        onSkip={() => {
-          markOnboardingDone();
-        }}
-      />
+      <div className="min-h-screen bg-[#F5F5F7] text-[#0B0B0B] flex flex-col items-center justify-center gap-4 px-6">
+        <BrandMark size="md" />
+        <div className="w-8 h-8 rounded-full border-2 border-[#B3001B]/25 border-t-[#B3001B] animate-spin" aria-hidden="true" />
+        <p className="text-xs font-medium text-zinc-500">Loading Core Joint...</p>
+      </div>
     );
   }
 
-  // Dedicated Authentication Page (Google + Email & Password)
-  if (showAuthPage) {
+  // Strict Auth Gate: Guest browsing removed — every visitor signs in or signs up
+  if (!firebaseUser) {
+    if (showOnboarding) {
+      return (
+        <OnboardingPage
+          initialRole={profile.role}
+          initialInterests={onboardingInterests}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          onFinishToAuth={(prefs) => {
+            markOnboardingDone(prefs);
+            setShowAuthPage(true);
+          }}
+        />
+      );
+    }
     return (
       <AuthPage
         isConfigured={isFirebaseConfigured}
         initialRole={profile.role}
-        showBack
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onGoogleSignIn={handleGoogleSignIn}
         onEmailSignIn={handleEmailSignIn}
         onEmailSignUp={handleEmailSignUp}
-        onContinueGuest={() => setShowAuthPage(false)}
+        onResetPassword={handleResetPassword}
         onOpenOnboarding={() => {
           setShowAuthPage(false);
           setShowOnboarding(true);
@@ -2038,10 +2223,11 @@ export default function App() {
               <p className="text-sm font-semibold text-white truncate">{resolvedProfile.displayName}</p>
               <p className="text-xs text-zinc-400 truncate">
                 {ROLE_LABELS[resolvedProfile.role]}
-                {firebaseUser ? ' · Synced' : ' · Guest'}
               </p>
             </div>
           </button>
+
+          <ThemeToggle theme={theme} onToggle={handleToggleTheme} variant="sidebar" />
 
           <PWAInstallButton variant="sidebar" />
 
@@ -2052,7 +2238,7 @@ export default function App() {
               className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-zinc-300 bg-white/8 rounded-xl hover:bg-white/15 hover:text-white transition-all cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Sign Out</span>
+              <span>Log Out</span>
             </button>
           ) : (
             <button
@@ -2111,59 +2297,29 @@ export default function App() {
               )}
             </div>
 
-            {showAdminNav && (
+            <NotificationBell
+              notifications={notifications}
+              onSelectNotification={handleSelectNotification}
+              onMarkAllRead={handleMarkAllNotificationsRead}
+            />
+
+            <ThemeToggle
+              theme={theme}
+              onToggle={handleToggleTheme}
+              variant="icon"
+              className="hidden sm:flex"
+            />
+
+            {firebaseUser && (
               <button
                 type="button"
-                onClick={() => navigateView('admin')}
-                aria-label="Open admin dashboard"
-                className={`lg:hidden p-2 rounded-xl shrink-0 cursor-pointer transition-colors ${
-                  activeView === 'admin'
-                    ? 'bg-[#B3001B] text-white'
-                    : 'bg-[#F5F5F7] text-[#0B0B0B]'
-                }`}
+                onClick={handleSignOut}
+                aria-label="Log Out"
+                title="Log Out"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0B0B0B] bg-[#F5F5F7] rounded-xl hover:bg-[#0B0B0B] hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Shield className="w-4 h-4" aria-hidden="true" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => navigateView('analytics')}
-              aria-label="Open analytics"
-              className={`lg:hidden p-2 rounded-xl shrink-0 cursor-pointer transition-colors ${
-                activeView === 'analytics'
-                  ? 'bg-[#0B0B0B] text-white'
-                  : 'bg-[#F5F5F7] text-[#0B0B0B]'
-              }`}
-            >
-              <BarChart3 className="w-4 h-4" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleOpenProfile(resolvedProfile.userId)}
-              aria-label="Open my profile"
-              className="lg:hidden rounded-full shrink-0 cursor-pointer"
-            >
-              <Avatar
-                name={resolvedProfile.displayName}
-                src={resolvedProfile.avatarUrl}
-                role={resolvedProfile.role}
-                size="sm"
-              />
-            </button>
-
-            <div className="lg:hidden">
-              <PWAInstallButton variant="header" />
-            </div>
-
-            {!firebaseUser && (
-              <button
-                type="button"
-                onClick={handleOpenAuthPage}
-                className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-[#F5F5F7] text-[#0B0B0B] rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span>Sign In</span>
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden md:inline">Log Out</span>
               </button>
             )}
 
@@ -2176,6 +2332,15 @@ export default function App() {
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">New Post</span>
               <span className="sm:hidden">Post</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              className="lg:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5F5F7] text-[#0B0B0B] shadow-rupal-xs cursor-pointer"
+            >
+              <Menu className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -2310,7 +2475,6 @@ export default function App() {
                           currentUserId={profile.userId}
                           currentUserRole={profile.role}
                           connectionStatus={conn.status}
-                          isNewSinceLastVisit={unseenIds.has(post.postId)}
                           resolvedMediaBlobUrl={postMediaMap[post.postId]}
                           onToggleLike={handleToggleLike}
                           onToggleBack={handleToggleBack}
@@ -2324,6 +2488,11 @@ export default function App() {
                           onMessageAuthor={handleMessageFromPost}
                           onOpenProfile={handleOpenProfile}
                           onOpenDetail={handleOpenPostDetail}
+                          onSharePost={(target) => {
+                            recordPostInteraction(target, 2.5);
+                            setShareTarget(target);
+                          }}
+                          members={allDiscoverableMembers}
                           externalComments={externalCommentsByPost[post.postId] || []}
                           externalCommentsLoading={Boolean(externalCommentsMeta[post.postId]?.loading)}
                           onSyncExternalComments={(target) => void loadExternalCommentsForPost(target, false)}
@@ -2348,7 +2517,7 @@ export default function App() {
                       ) : (
                         <div className="bg-white rounded-2xl shadow-rupal-xs px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
                           <p className="text-xs font-medium text-zinc-500">
-                            Showing all {rankedFeed.length} posts · Community updates live
+                            Showing all {rankedFeed.length} posts
                           </p>
                           <button
                             type="button"
@@ -2360,7 +2529,7 @@ export default function App() {
                               className={`w-3.5 h-3.5 ${isRefreshingFeed ? 'animate-spin' : ''}`}
                               aria-hidden="true"
                             />
-                            <span>{isRefreshingFeed ? 'Syncing...' : 'Refresh Feed'}</span>
+                            <span>{isRefreshingFeed ? 'Loading...' : 'Load More'}</span>
                           </button>
                         </div>
                       )}
@@ -2413,13 +2582,15 @@ export default function App() {
                     <h3 className="font-display font-bold text-sm text-[#0B0B0B]">
                       Community Snapshot
                     </h3>
-                    <button
-                      type="button"
-                      onClick={() => setActiveView('analytics')}
-                      className="text-xs font-semibold text-[#B3001B] hover:underline cursor-pointer"
-                    >
-                      Stats
-                    </button>
+                    {showAdminNav && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveView('admin')}
+                        className="text-xs font-semibold text-[#B3001B] hover:underline cursor-pointer"
+                      >
+                        Admin
+                      </button>
+                    )}
                   </div>
                   <div className="grid grid-cols-3 gap-3">
                     <div className="p-3 rounded-2xl bg-[#F5F5F7] text-center">
@@ -2606,7 +2777,7 @@ export default function App() {
             />
           )}
 
-          {activeView === 'analytics' && (
+          {activeView === 'analytics' && showAdminNav && (
             <AnalyticsView
               posts={allPosts}
               members={visibleMembers}
@@ -2662,6 +2833,7 @@ export default function App() {
               onRoastPitch={(target) => setRoastTarget(target)}
               onOpenAuth={handleOpenAuthPage}
               onOpenOnboarding={() => setShowOnboarding(true)}
+              onSignOut={handleSignOut}
               onMessageMember={handleStartConversation}
               onOpenDetail={handleOpenPostDetail}
               externalCommentsByPost={externalCommentsByPost}
@@ -2693,7 +2865,6 @@ export default function App() {
               resolvedMediaBlobUrl={postMediaMap[selectedDetailPost.postId]}
               externalComments={externalCommentsByPost[selectedDetailPost.postId] || []}
               externalCommentsLoading={Boolean(externalCommentsMeta[selectedDetailPost.postId]?.loading)}
-              externalCommentsSyncedAtMs={externalCommentsMeta[selectedDetailPost.postId]?.syncedAtMs ?? null}
               externalCommentsError={externalCommentsMeta[selectedDetailPost.postId]?.error || ''}
               onRefreshExternalComments={(target) => void loadExternalCommentsForPost(target, false)}
               onBack={() => navigateView(previousView === 'post-detail' ? 'feed' : previousView)}
@@ -2707,6 +2878,11 @@ export default function App() {
               onConnectAuthor={handleConnectFromPost}
               onMessageAuthor={handleMessageFromPost}
               onOpenProfile={handleOpenProfile}
+              onSharePost={(target) => {
+                recordPostInteraction(target, 2.5);
+                setShareTarget(target);
+              }}
+              members={allDiscoverableMembers}
               onToast={(msg, tone) => showNotice(msg, tone === 'crimson' ? 'error' : 'default')}
             />
           )}
@@ -2715,7 +2891,7 @@ export default function App() {
             <div className="bg-white rounded-3xl shadow-rupal-sm p-10 text-center space-y-3">
               <p className="font-display font-bold text-lg text-[#0B0B0B]">Post not found</p>
               <p className="text-sm text-zinc-500">
-                This post may still be syncing or may have been removed.
+                This post may still be loading or may have been removed.
               </p>
               <button
                 type="button"
@@ -2759,6 +2935,21 @@ export default function App() {
               onOpenPostDetail={handleOpenPostDetail}
               onOpenProfile={handleOpenProfile}
               onOpenAuth={handleOpenAuthPage}
+              analyticsPanel={
+                <AnalyticsView
+                  posts={allPosts}
+                  members={visibleMembers}
+                  connections={connections}
+                  aiHistory={aiHistory}
+                  commentsByPost={commentsByPost}
+                  currentUserId={resolvedProfile.userId}
+                  isSignedIn={Boolean(firebaseUser)}
+                  onRoastPitch={(target) => setRoastTarget(target)}
+                  onOpenAuth={handleOpenAuthPage}
+                  onOpenFeed={() => navigateView('feed')}
+                  onOpenProfile={handleOpenProfile}
+                />
+              }
             />
           )}
         </main>
@@ -2779,10 +2970,10 @@ export default function App() {
         </footer>
       </div>
 
-      {/* Mobile Bottom Navigation (borderless elevated obsidian bar with safe-area support) */}
+      {/* Streamlined 4-Tab Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-[calc(3.5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-[#0B0B0B] text-white shadow-rupal-dark grid grid-cols-6"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-[calc(3.75rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-[#0B0B0B] text-white shadow-rupal-dark grid grid-cols-4"
       >
         {MOBILE_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -2791,18 +2982,32 @@ export default function App() {
             <button
               key={item.id}
               type="button"
-              onClick={() => navigateView(item.id)}
+              onClick={() => {
+                if (item.id === 'profile') {
+                  handleOpenProfile(resolvedProfile.userId);
+                } else {
+                  navigateView(item.id);
+                }
+              }}
               aria-current={isActive ? 'page' : undefined}
-              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer px-0.5 ${
+              className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer px-1 transition-colors ${
                 isActive ? 'text-[#FF6B7F]' : 'text-zinc-400'
               }`}
             >
               <span className="relative">
-                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
                 {item.id === 'messages' && unreadMessagesCount > 0 && (
                   <span
-                    className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-[#B3001B]"
+                    className="absolute -top-1 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#B3001B] text-[9px] font-extrabold text-white flex items-center justify-center"
                     aria-label={`${unreadMessagesCount} unread messages`}
+                  >
+                    {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
+                  </span>
+                )}
+                {item.id === 'connections' && stats.pendingIncoming > 0 && (
+                  <span
+                    className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-[#B3001B]"
+                    aria-label={`${stats.pendingIncoming} pending requests`}
                   />
                 )}
               </span>
@@ -2811,6 +3016,91 @@ export default function App() {
           );
         })}
       </nav>
+
+      {/* Mobile Slide-Over Menu Drawer */}
+      {mobileMenuOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="More navigation"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <aside
+            className="w-72 max-w-[85vw] h-full bg-[#0B0B0B] text-white shadow-rupal-dark p-5 flex flex-col justify-between overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-5">
+              <div className="flex items-center justify-between">
+                <BrandMark inverted showSubline size="sm" />
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close menu"
+                  className="p-2 rounded-xl bg-white/10 text-zinc-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                {([
+                  ['pitches', 'Pitches & Joints', Rocket],
+                  ['people', 'People Directory', Users],
+                  ['ai-lab', 'AI Lab', Sparkles],
+                  ['partner', 'Partner & Pro', Handshake],
+                ] as Array<[AppView, string, typeof Home]>).map(([id, label, Icon]) => {
+                  const active = activeView === id;
+                  return (
+                    <button
+                      key={`drawer_${id}`}
+                      type="button"
+                      onClick={() => {
+                        navigateView(id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium cursor-pointer transition-all ${
+                        active ? 'bg-[#B3001B] text-white' : 'text-zinc-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+                {showAdminNav && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigateView('admin');
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium cursor-pointer transition-all ${
+                      activeView === 'admin' ? 'bg-[#B3001B] text-white' : 'text-zinc-300 hover:bg-white/10'
+                    }`}
+                  >
+                    <Shield className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Admin Dashboard</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-5">
+              <ThemeToggle theme={theme} onToggle={handleToggleTheme} variant="sidebar" />
+              <PWAInstallButton variant="sidebar" />
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-zinc-300 bg-white/10 rounded-xl hover:bg-[#B3001B] hover:text-white transition-all cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Log Out</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
 
       {/* Modals */}
       <ComposerModal
@@ -2828,6 +3118,11 @@ export default function App() {
         post={roastTarget}
         onClose={() => setRoastTarget(null)}
         onSaveOutput={handleSaveAiOutput}
+      />
+
+      <SharePostModal
+        post={shareTarget}
+        onClose={() => setShareTarget(null)}
       />
 
       {/* Elevated Toast Feedback */}

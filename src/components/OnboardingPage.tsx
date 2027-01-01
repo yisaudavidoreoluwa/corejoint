@@ -12,15 +12,16 @@ import {
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { PWAInstallButton } from './PWAInstallButton';
+import { ThemeToggle } from './ThemeToggle';
 import { GENERATED_ASSETS } from '../data/seedData';
-import type { OnboardingPreferences, UserRole } from '../types/platform';
+import type { OnboardingPreferences, ThemeMode, UserRole } from '../types/platform';
 
 interface OnboardingPageProps {
   initialRole?: UserRole;
   initialInterests?: string[];
-  onFinishToFeed: (prefs: OnboardingPreferences) => void;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   onFinishToAuth: (prefs: OnboardingPreferences) => void;
-  onSkip: () => void;
 }
 
 const PERSONA_OPTIONS: {
@@ -92,9 +93,9 @@ const HIGHLIGHTS = [
 export function OnboardingPage({
   initialRole = 'founder',
   initialInterests = ['Joint Ventures', 'SaaS & DevTools'],
-  onFinishToFeed,
+  theme,
+  onToggleTheme,
   onFinishToAuth,
-  onSkip,
 }: OnboardingPageProps) {
   const [step, setStep] = useState<0 | 1 | 2>(0);
   const [selectedPersonaId, setSelectedPersonaId] = useState<string>(() => {
@@ -129,12 +130,13 @@ export function OnboardingPage({
         <BrandMark showSubline />
         <div className="flex items-center gap-2 shrink-0">
           <PWAInstallButton variant="pill" label="Install" />
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} variant="icon" />
           <button
             type="button"
-            onClick={onSkip}
+            onClick={() => onFinishToAuth(buildPrefs())}
             className="px-4 py-2 rounded-full bg-white text-xs font-semibold text-zinc-600 shadow-rupal-xs hover:text-[#0B0B0B] hover:shadow-rupal-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
-            Skip to space
+            Sign in
           </button>
         </div>
       </header>
@@ -384,13 +386,6 @@ export function OnboardingPage({
                   >
                     <span>Create Account / Sign In</span>
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onFinishToFeed(buildPrefs())}
-                    className="w-full h-11 inline-flex items-center justify-center gap-2 px-5 rounded-2xl bg-[#0B0B0B] text-white text-xs font-semibold shadow-rupal-dark hover:bg-zinc-800 transition-all cursor-pointer"
-                  >
-                    <span>Enter Live Space as Guest</span>
                   </button>
                 </div>
               </div>

@@ -669,19 +669,22 @@ export async function fetchCloudComments(postId: string): Promise<PostComment[]>
     const q = query(
       collection(db, path),
       where('postId', '==', postId),
-      limit(40),
+      limit(60),
     );
     const snap = await getDocs(q);
     return snap.docs
       .map((dSnap) => {
         const d = dSnap.data();
         return {
-          commentId: d.commentId,
-          postId: d.postId,
-          authorId: d.authorId,
-          authorName: d.authorName,
-          authorRole: d.authorRole as UserRole,
-          body: d.body,
+          commentId: String(d.commentId || dSnap.id),
+          postId: String(d.postId || postId),
+          authorId: String(d.authorId || ''),
+          authorName: String(d.authorName || 'Core Joint Member'),
+          authorRole: (d.authorRole as UserRole) || 'founder',
+          body: String(d.body || ''),
+          ...(d.parentCommentId ? { parentCommentId: String(d.parentCommentId) } : {}),
+          ...(d.replyToAuthorId ? { replyToAuthorId: String(d.replyToAuthorId) } : {}),
+          ...(d.replyToAuthorName ? { replyToAuthorName: String(d.replyToAuthorName) } : {}),
           createdAtMs: toMs(d.createdAt),
         };
       })
@@ -695,9 +698,17 @@ export async function createCloudComment(
   postId: string,
   author: MemberProfile,
   body: string,
+  replyMeta?: {
+    parentCommentId?: string;
+    replyToAuthorId?: string;
+    replyToAuthorName?: string;
+  },
 ): Promise<PostComment> {
   const commentId = makeSafeId('cmt');
   const path = `posts/${postId}/comments/${commentId}`;
+  const cleanParentId = (replyMeta?.parentCommentId || '').trim().slice(0, 140);
+  const cleanReplyAuthorId = (replyMeta?.replyToAuthorId || '').trim().slice(0, 140);
+  const cleanReplyAuthorName = (replyMeta?.replyToAuthorName || '').trim().slice(0, 80);
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, 'posts', postId, 'comments', commentId), {
@@ -707,6 +718,9 @@ export async function createCloudComment(
       authorName: author.displayName.slice(0, 80),
       authorRole: author.role,
       body: body.trim().slice(0, 800),
+      ...(cleanParentId ? { parentCommentId: cleanParentId } : {}),
+      ...(cleanReplyAuthorId ? { replyToAuthorId: cleanReplyAuthorId } : {}),
+      ...(cleanReplyAuthorName ? { replyToAuthorName: cleanReplyAuthorName } : {}),
       createdAt: serverTimestamp(),
     });
     batch.update(doc(db, 'posts', postId), {
@@ -721,6 +735,9 @@ export async function createCloudComment(
       authorName: author.displayName,
       authorRole: author.role,
       body: body.trim(),
+      ...(cleanParentId ? { parentCommentId: cleanParentId } : {}),
+      ...(cleanReplyAuthorId ? { replyToAuthorId: cleanReplyAuthorId } : {}),
+      ...(cleanReplyAuthorName ? { replyToAuthorName: cleanReplyAuthorName } : {}),
       createdAtMs: Date.now(),
     };
   } catch (error) {
@@ -967,7 +984,7 @@ export function subscribePostComments(
   onError?: (err: Error) => void,
 ): Unsubscribe {
   const path = `posts/${postId}/comments`;
-  const q = query(collection(db, path), where('postId', '==', postId), limit(40));
+  const q = query(collection(db, path), where('postId', '==', postId), limit(60));
   return onSnapshot(
     q,
     (snap) => {
@@ -981,6 +998,9 @@ export function subscribePostComments(
             authorName: String(d.authorName || 'Core Joint Member'),
             authorRole: (d.authorRole as UserRole) || 'founder',
             body: String(d.body || ''),
+            ...(d.parentCommentId ? { parentCommentId: String(d.parentCommentId) } : {}),
+            ...(d.replyToAuthorId ? { replyToAuthorId: String(d.replyToAuthorId) } : {}),
+            ...(d.replyToAuthorName ? { replyToAuthorName: String(d.replyToAuthorName) } : {}),
             createdAtMs: toMs(d.createdAt),
           };
         })

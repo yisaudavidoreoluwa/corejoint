@@ -102,7 +102,19 @@ export interface PostComment {
   authorName: string;
   authorRole: UserRole;
   body: string;
+  parentCommentId?: string;
+  replyToAuthorId?: string;
+  replyToAuthorName?: string;
   createdAtMs: number;
+}
+
+export interface RecentInteractionSignal {
+  postId: string;
+  category: PostCategory;
+  authorId: string;
+  tags: string[];
+  interactedAtMs: number;
+  weight: number;
 }
 
 export interface FeedPost {
@@ -358,4 +370,21 @@ export interface OnboardingPreferences {
   role: UserRole;
   personaLabel: string;
   interests: string[];
+}
+
+export type ThemeMode = 'light' | 'dark';
+
+export type NotificationKind = 'connection' | 'message' | 'comment' | 'reply' | 'post' | 'reaction';
+
+export interface NotificationItem {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  createdAtMs: number;
+  read: boolean;
+  targetView: AppView;
+  postId?: string;
+  userId?: string;
+  conversationId?: string;
 }

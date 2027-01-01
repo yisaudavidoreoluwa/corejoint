@@ -136,3 +136,26 @@ export async function fetchExternalComments(
     ['comments'],
   );
 }
+
+export interface FullPostContentResponse {
+  fullBody: string;
+  imageUrl: string;
+  publishedAtMs: number | null;
+  sourceName: string;
+  supported: boolean;
+  error?: string;
+}
+
+export async function fetchFullPostContent(
+  sourceUrl: string,
+  sourceName = '',
+): Promise<FullPostContentResponse> {
+  const qs = new URLSearchParams({ url: sourceUrl, source: sourceName });
+  const response = await fetch(getApiUrl(`/api/agent/post-content?${qs.toString()}`));
+  return parseJsonOrThrow<FullPostContentResponse>(
+    response,
+    'Failed to load full article',
+    ['supported'],
+  );
+}
+

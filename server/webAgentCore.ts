@@ -396,13 +396,17 @@ interface DevToArticle {
   id?: number;
   title?: string;
   description?: string;
+  body_markdown?: string;
+  body_html?: string;
   url?: string;
   published_timestamp?: string;
+  published_at?: string;
   positive_reactions_count?: number;
   public_reactions_count?: number;
   comments_count?: number;
   tag_list?: string[];
   cover_image?: string | null;
+  social_image?: string | null;
   user?: {
     name?: string;
     username?: string;
@@ -429,6 +433,7 @@ interface GitHubRepo {
   stargazers_count?: number;
   open_issues_count?: number;
   topics?: string[];
+  created_at?: string;
   pushed_at?: string;
   owner?: {
     login?: string;
@@ -470,8 +475,8 @@ async function fetchHackerNewsPosts(topicFocus: string): Promise<CachedWebPost[]
       const textBody = hit.story_text ? stripHtml(hit.story_text) : '';
       const body = trimExcerpt(
         textBody ||
-          `Shared by @${author} in the founder network. Leave feedback, ask a question, or connect directly with the builder.`,
-        420,
+          `Shared by @${author} in the founder network. Open this post to read the full write-up and join the discussion.`,
+        1600,
       );
       const createdAtMs = hit.created_at_i ? hit.created_at_i * 1000 : now;
       out.push({
@@ -530,8 +535,8 @@ async function fetchHackerNewsPosts(topicFocus: string): Promise<CachedWebPost[]
         lowerTitle.includes('fund');
       const body = trimExcerpt(
         textBody ||
-          `Startup discussion shared by @${author}. Read the replies below and join the conversation.`,
-        420,
+          `Startup discussion shared by @${author}. Open to read the full thread and replies directly inside Core Joint.`,
+        1600,
       );
       const createdAtMs = hit.created_at_i ? hit.created_at_i * 1000 : now;
       out.push({
@@ -611,12 +616,14 @@ async function fetchDevToPosts(topicFocus: string): Promise<CachedWebPost[]> {
     const username = cleanText(article.user?.username || '', 40);
     const body = trimExcerpt(
       stripHtml(article.description || '') ||
-        `Shared by ${posterName}. Jump into the comments below or connect directly.`,
-      420,
+        `Shared by ${posterName}. Open this post to read the full article right inside Core Joint.`,
+      1200,
     );
     const createdAtMs = article.published_timestamp
       ? Date.parse(article.published_timestamp) || now
-      : now;
+      : article.published_at
+        ? Date.parse(article.published_at) || now
+        : now;
     const tags = Array.isArray(article.tag_list)
       ? article.tag_list
           .map((t) => cleanText(t, 20))
@@ -650,7 +657,11 @@ async function fetchDevToPosts(topicFocus: string): Promise<CachedWebPost[]> {
       stage: '',
       fundingTarget: '',
       traction: '',
-      imageUrl: isSafeHttpsUrl(article.cover_image) ? article.cover_image : '',
+      imageUrl: isSafeHttpsUrl(article.cover_image)
+        ? article.cover_image
+        : isSafeHttpsUrl(article.social_image)
+          ? article.social_image
+          : '',
       likesCount: Math.max(
         0,
         Number(article.positive_reactions_count ?? article.public_reactions_count) || 0,
@@ -695,8 +706,8 @@ async function fetchLobstersPosts(): Promise<CachedWebPost[]> {
     const createdAtMs = story.created_at ? Date.parse(story.created_at) || now : now;
     const body = trimExcerpt(
       stripHtml(story.description_plain || '') ||
-        `Engineering and product thread shared by @${poster}. Join the discussion below for architecture and build feedback.`,
-      420,
+        `Engineering and product thread shared by @${poster}. Open this post to read the full article and replies.`,
+      1600,
     );
 
     out.push({
@@ -765,7 +776,14 @@ async function fetchGitHubProjects(topicFocus: string): Promise<CachedWebPost[]>
           .filter(Boolean)
           .slice(0, 3)
       : ['Open Source', 'Builders'];
-    const createdAtMs = repo.pushed_at ? Date.parse(repo.pushed_at) || now : now;
+    const createdAtMs = repo.created_at
+      ? Date.parse(repo.created_at) || now
+      : repo.pushed_at
+        ? Date.parse(repo.pushed_at) || now
+        : now;
+    const ogThumb = /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(title)
+      ? `https://opengraph.githubassets.com/1/${title}`
+      : '';
 
     out.push({
       postId: makeStableWebPostId(sourceUrl, title),
@@ -787,11 +805,11 @@ async function fetchGitHubProjects(topicFocus: string): Promise<CachedWebPost[]>
       traction: repo.stargazers_count
         ? `${repo.stargazers_count} stars · ${repo.open_issues_count || 0} open threads`
         : '',
-      imageUrl: '',
+      imageUrl: ogThumb,
       likesCount: Math.max(0, Number(repo.stargazers_count) || 0),
       commentsCount: Math.max(0, Number(repo.open_issues_count) || 0),
       createdAtMs,
-      updatedAtMs: createdAtMs,
+      updatedAtMs: repo.pushed_at ? Date.parse(repo.pushed_at) || createdAtMs : createdAtMs,
       source: 'web',
       sourceUrl,
       sourceName: 'Open Source',
@@ -1302,3 +1320,307 @@ export async function fetchExternalComments(
     };
   }
 }
+
+export function findCachedWebPostById(postId: string): CachedWebPost | null {
+  if (!postId) return null;
+  return agentCache.posts.find((p) => p.postId === postId) || null;
+}
+
+interface FullPostCacheEntry {
+  fetchedAtMs: number;
+  data: {
+    fullBody: string;
+    imageUrl: string;
+    publishedAtMs: number | null;
+    sourceName: string;
+    supported: boolean;
+  };
+}
+
+const fullPostCache = new Map<string, FullPostCacheEntry>();
+
+function isBlockedPrivateHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (!lower || lower === 'localhost' || lower.endsWith('.local') || lower.endsWith('.internal')) {
+    return true;
+  }
+  if (/^127\.|^10\.|^0\.|^169\.254\.|^192\.168\./.test(lower)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(lower)) return true;
+  if (lower === '::1' || lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80:')) {
+    return true;
+  }
+  return false;
+}
+
+function extractMetaContent(html: string, propertyOrName: string): string {
+  const escaped = propertyOrName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re1 = new RegExp(
+    `<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([^"']+)["'][^>]*>`,
+    'i',
+  );
+  const re2 = new RegExp(
+    `<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${escaped}["'][^>]*>`,
+    'i',
+  );
+  const match = html.match(re1) || html.match(re2);
+  return match?.[1] ? stripHtml(match[1]) : '';
+}
+
+function extractReadableArticleText(html: string): string {
+  const cleaned = html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+    .replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
+    .replace(/<header[\s\S]*?<\/header>/gi, ' ')
+    .replace(/<footer[\s\S]*?<\/footer>/gi, ' ');
+
+  const scopeMatch =
+    cleaned.match(/<article[\s\S]*?<\/article>/i) ||
+    cleaned.match(/<main[\s\S]*?<\/main>/i);
+  const scope = scopeMatch ? scopeMatch[0] : cleaned;
+
+  const paragraphs: string[] = [];
+  const pRegex = /<(?:p|h2|h3|li)[^>]*>([\s\S]*?)<\/(?:p|h2|h3|li)>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = pRegex.exec(scope)) !== null) {
+    const text = stripHtml(m[1]).trim();
+    if (text.length >= 45 && !/^cookie|subscribe|sign in|log in|privacy policy/i.test(text)) {
+      paragraphs.push(text);
+    }
+    if (paragraphs.length >= 28) break;
+  }
+
+  return paragraphs.join('\n\n').slice(0, 7500).trim();
+}
+
+async function fetchSafeHtmlMetaAndText(targetUrl: string): Promise<{ imageUrl: string; fullBody: string; publishedAtMs: number | null }> {
+  if (!isSafeHttpsUrl(targetUrl)) return { imageUrl: '', fullBody: '', publishedAtMs: null };
+  let parsed: URL;
+  try {
+    parsed = new URL(targetUrl);
+  } catch {
+    return { imageUrl: '', fullBody: '', publishedAtMs: null };
+  }
+  if (isBlockedPrivateHost(parsed.hostname) || (parsed.port && parsed.port !== '443')) {
+    return { imageUrl: '', fullBody: '', publishedAtMs: null };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5500);
+  try {
+    const res = await fetch(targetUrl, {
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'CoreJoint-Reader/1.0 (+https://corejoint.app)',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+    });
+    if (!res.ok) return { imageUrl: '', fullBody: '', publishedAtMs: null };
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('text/html') && !ct.includes('application/xhtml')) {
+      return { imageUrl: '', fullBody: '', publishedAtMs: null };
+    }
+    const raw = await res.text();
+    const html = raw.slice(0, 450_000);
+    const ogImgRaw =
+      extractMetaContent(html, 'og:image') ||
+      extractMetaContent(html, 'twitter:image');
+    let imageUrl = '';
+    if (ogImgRaw) {
+      try {
+        const resolved = new URL(ogImgRaw, targetUrl).toString();
+        if (isSafeHttpsUrl(resolved)) imageUrl = resolved;
+      } catch {
+        // ignore invalid image URL
+      }
+    }
+    const pubRaw =
+      extractMetaContent(html, 'article:published_time') ||
+      extractMetaContent(html, 'og:updated_time') ||
+      extractMetaContent(html, 'datePublished');
+    const parsedPub = pubRaw ? Date.parse(pubRaw) : NaN;
+    const publishedAtMs = Number.isFinite(parsedPub) ? parsedPub : null;
+    const fullBody = extractReadableArticleText(html);
+    return { imageUrl, fullBody, publishedAtMs };
+  } catch {
+    return { imageUrl: '', fullBody: '', publishedAtMs: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function cleanMarkdownForReader(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, (block) => `\n${block.replace(/```[a-zA-Z0-9_-]*/g, '').trim()}\n`)
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/[*_`]{1,3}/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 9000);
+}
+
+export async function fetchFullArticleContent(
+  rawSourceUrl: string,
+  rawSourceName = '',
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const cleanedUrl = rawSourceUrl.trim();
+  if (!isSafeHttpsUrl(cleanedUrl)) {
+    return { status: 400, body: { error: 'Provide a valid https:// URL.', supported: false } };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(cleanedUrl);
+  } catch {
+    return { status: 400, body: { error: 'Invalid URL format.', supported: false } };
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+
+  const cached = fullPostCache.get(cleanedUrl);
+  if (cached && Date.now() - cached.fetchedAtMs < 15 * 60_000) {
+    return { status: 200, body: { ...cached.data, cached: true } };
+  }
+
+  let fullBody = '';
+  let imageUrl = '';
+  let publishedAtMs: number | null = null;
+  let sourceName = cleanText(rawSourceName, 40) || getDomainLabel(cleanedUrl);
+
+  try {
+    if (host === 'news.ycombinator.com') {
+      sourceName = 'Founder Forum';
+      const id = parsed.searchParams.get('id') || '';
+      if (/^\d{4,12}$/.test(id)) {
+        const item = await fetchJsonWithTimeout<{
+          text?: string;
+          url?: string;
+          created_at_i?: number;
+        }>(`https://hn.algolia.com/api/v1/items/${id}`, 6000);
+        if (item.created_at_i) publishedAtMs = item.created_at_i * 1000;
+        if (item.text) {
+          fullBody = stripHtml(item.text);
+        }
+        if (item.url && isSafeHttpsUrl(item.url)) {
+          const ext = await fetchSafeHtmlMetaAndText(item.url);
+          if (ext.imageUrl) imageUrl = ext.imageUrl;
+          if (!fullBody && ext.fullBody) fullBody = ext.fullBody;
+          else if (ext.fullBody && ext.fullBody.length > fullBody.length + 120) {
+            fullBody = `${fullBody}\n\n${ext.fullBody}`.slice(0, 9000);
+          }
+          if (!publishedAtMs && ext.publishedAtMs) publishedAtMs = ext.publishedAtMs;
+        }
+      }
+    } else if (host === 'dev.to') {
+      sourceName = 'Builder Community';
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (segments.length >= 2) {
+        const article = await fetchJsonWithTimeout<DevToArticle>(
+          `https://dev.to/api/articles/${encodeURIComponent(segments[0])}/${encodeURIComponent(segments[1])}`,
+          6000,
+        );
+        if (article.body_markdown) {
+          fullBody = cleanMarkdownForReader(article.body_markdown);
+        } else if (article.body_html) {
+          fullBody = stripHtml(article.body_html).slice(0, 9000);
+        }
+        imageUrl = isSafeHttpsUrl(article.cover_image)
+          ? article.cover_image
+          : isSafeHttpsUrl(article.social_image)
+            ? article.social_image
+            : '';
+        const pubStr = article.published_timestamp || article.published_at || '';
+        const parsedPub = pubStr ? Date.parse(pubStr) : NaN;
+        if (Number.isFinite(parsedPub)) publishedAtMs = parsedPub;
+      }
+    } else if (host === 'lobste.rs') {
+      sourceName = 'Maker Circle';
+      const match = parsed.pathname.match(/\/s\/([a-zA-Z0-9]+)/);
+      if (match) {
+        const story = await fetchJsonWithTimeout<{
+          url?: string;
+          created_at?: string;
+          description?: string;
+          description_plain?: string;
+        }>(`https://lobste.rs/s/${encodeURIComponent(match[1])}.json`, 6000);
+        if (story.created_at) {
+          const parsedPub = Date.parse(story.created_at);
+          if (Number.isFinite(parsedPub)) publishedAtMs = parsedPub;
+        }
+        fullBody = stripHtml(story.description_plain || story.description || '');
+        if (story.url && isSafeHttpsUrl(story.url)) {
+          const ext = await fetchSafeHtmlMetaAndText(story.url);
+          if (ext.imageUrl) imageUrl = ext.imageUrl;
+          if (!fullBody && ext.fullBody) fullBody = ext.fullBody;
+        }
+      }
+    } else if (host === 'github.com') {
+      sourceName = 'Open Source';
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (segments.length >= 2) {
+        const owner = encodeURIComponent(segments[0]);
+        const repo = encodeURIComponent(segments[1]);
+        imageUrl = `https://opengraph.githubassets.com/1/${segments[0]}/${segments[1]}`;
+        const [repoRes, readmeRes] = await Promise.allSettled([
+          fetchJsonWithTimeout<GitHubRepo>(`https://api.github.com/repos/${owner}/${repo}`, 6000),
+          fetchJsonWithTimeout<{ content?: string; encoding?: string }>(
+            `https://api.github.com/repos/${owner}/${repo}/readme`,
+            6000,
+          ),
+        ]);
+        if (repoRes.status === 'fulfilled') {
+          const r = repoRes.value;
+          if (r.created_at) {
+            const p = Date.parse(r.created_at);
+            if (Number.isFinite(p)) publishedAtMs = p;
+          }
+          if (r.description) fullBody = stripHtml(r.description);
+        }
+        if (readmeRes.status === 'fulfilled' && readmeRes.value.content) {
+          const decoded = Buffer.from(readmeRes.value.content.replace(/\n/g, ''), 'base64').toString('utf8');
+          const cleanReadme = cleanMarkdownForReader(decoded);
+          if (cleanReadme) {
+            fullBody = fullBody ? `${fullBody}\n\n${cleanReadme}`.slice(0, 9000) : cleanReadme;
+          }
+        }
+      }
+    } else {
+      const ext = await fetchSafeHtmlMetaAndText(cleanedUrl);
+      fullBody = ext.fullBody;
+      imageUrl = ext.imageUrl;
+      publishedAtMs = ext.publishedAtMs;
+    }
+
+    const result = {
+      fullBody: fullBody.trim(),
+      imageUrl,
+      publishedAtMs,
+      sourceName,
+      supported: true,
+    };
+    fullPostCache.set(cleanedUrl, { fetchedAtMs: Date.now(), data: result });
+    if (fullPostCache.size > 100) {
+      const oldest = fullPostCache.keys().next().value;
+      if (oldest) fullPostCache.delete(oldest);
+    }
+    return { status: 200, body: result };
+  } catch (err) {
+    const { message } = getErrorPayload(err);
+    return {
+      status: 200,
+      body: {
+        fullBody: '',
+        imageUrl: '',
+        publishedAtMs: null,
+        sourceName,
+        supported: false,
+        error: `Full post preview unavailable right now (${message}).`,
+      },
+    };
+  }
+}
+

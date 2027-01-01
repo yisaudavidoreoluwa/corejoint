@@ -1,18 +1,22 @@
 import { initializeApp } from 'firebase/app';
+import { getAnalytics, isSupported as isAnalyticsSupported, type Analytics } from 'firebase/analytics';
 import {
   createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   updateProfile,
   type Auth,
+  type User,
 } from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
-  getFirestore,
+  initializeFirestore,
   type Firestore,
 } from 'firebase/firestore';
 
@@ -27,7 +31,17 @@ interface FirebaseClientConfig {
   measurementId?: string;
 }
 
-function loadFirebaseConfig(): FirebaseClientConfig | null {
+const DEFAULT_FIREBASE_CONFIG: FirebaseClientConfig = {
+  apiKey: 'AIzaSyCtpmt9QmS_B6VlDjAQPevr2A1R1_t1TRs',
+  authDomain: 'corejoint.firebaseapp.com',
+  projectId: 'corejoint',
+  storageBucket: 'corejoint.firebasestorage.app',
+  messagingSenderId: '819870088484',
+  appId: '1:819870088484:web:72720b455be443e3b9c7b1',
+  measurementId: 'G-LCTPV29SYQ',
+};
+
+function loadFirebaseConfig(): FirebaseClientConfig {
   const envApiKey = import.meta.env.VITE_FIREBASE_API_KEY;
   const envProjectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
   const envAppId = import.meta.env.VITE_FIREBASE_APP_ID;
@@ -42,6 +56,7 @@ function loadFirebaseConfig(): FirebaseClientConfig | null {
       firestoreDatabaseId: import.meta.env.VITE_FIREBASE_DATABASE_ID || undefined,
       storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || undefined,
       messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || undefined,
+      measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || undefined,
     };
   }
 
@@ -56,19 +71,32 @@ function loadFirebaseConfig(): FirebaseClientConfig | null {
     return candidate;
   }
 
-  return null;
+  return DEFAULT_FIREBASE_CONFIG;
 }
 
 const resolvedConfig = loadFirebaseConfig();
-const app = resolvedConfig ? initializeApp(resolvedConfig) : null;
+const app = initializeApp(resolvedConfig);
 
+export const firebaseProjectId = resolvedConfig.projectId;
 export const isFirebaseConfigured = Boolean(app);
-export const db: Firestore = app
-  ? (resolvedConfig?.firestoreDatabaseId
-      ? getFirestore(app, resolvedConfig.firestoreDatabaseId)
-      : getFirestore(app))
-  : (null as unknown as Firestore);
-export const auth: Auth = app ? getAuth(app) : (null as unknown as Auth);
+export const db: Firestore = resolvedConfig.firestoreDatabaseId
+  ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, resolvedConfig.firestoreDatabaseId)
+  : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+export const auth: Auth = getAuth(app);
+export let analytics: Analytics | null = null;
+
+if (typeof window !== 'undefined' && resolvedConfig.measurementId) {
+  isAnalyticsSupported()
+    .then((supported) => {
+      if (supported) {
+        analytics = getAnalytics(app);
+      }
+    })
+    .catch(() => {
+      // Gracefully skip analytics in unsupported/ad-blocked environments
+    });
+}
+
 const googleProvider = new GoogleAuthProvider();
 
 export enum OperationType {
@@ -105,6 +133,10 @@ export function handleFirestoreError(
   const rawMessage = error instanceof Error ? error.message : String(error);
   const code = (error as { code?: string })?.code || '';
   const safePath = path ? path.split('/').slice(0, 2).join('/') : 'database';
+  if (code === 'unavailable') {
+    console.warn('Firestore unavailable:', { operationType, path: safePath });
+    throw new Error('Unable to reach cloud sync right now. Please enable Firestore or check your connection.');
+  }
   console.error('Firestore operation failed:', { operationType, path: safePath, code: code || 'unknown' });
 
   if (code === 'permission-denied' || rawMessage.toLowerCase().includes('insufficient permissions')) {
@@ -116,20 +148,16 @@ export function handleFirestoreError(
   if (code === 'resource-exhausted') {
     throw new Error('Service is busy right now. Please try again shortly.');
   }
-  if (code === 'unavailable') {
-    throw new Error('Unable to reach cloud sync right now. Please check your connection.');
-  }
   throw new Error('Unable to save your changes right now. Please try again.');
 }
 
-export async function testConnection(): Promise<void> {
-  if (!db) return;
+export async function testConnection(): Promise<boolean> {
+  if (!db) return false;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -159,11 +187,22 @@ export async function signUpWithEmail(email: string, password: string, displayNa
   return cred;
 }
 
+export async function resetUserPassword(email: string) {
+  if (!auth) {
+    throw new Error('Firebase is not configured. Add VITE_FIREBASE_* variables or firebase-applet-config.json.');
+  }
+  return sendPasswordResetEmail(auth, email.trim());
+}
+
+export async function sendVerificationEmail(user?: User | null) {
+  const target = user ?? auth?.currentUser;
+  if (!target) {
+    throw new Error('Please sign in first to send a verification email.');
+  }
+  return sendEmailVerification(target);
+}
+
 export async function signOutUser() {
   if (!auth) return;
   return signOut(auth);
-}
-
-if (db) {
-  testConnection();
 }

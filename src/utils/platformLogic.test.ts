@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ADMIN_EMAIL,
+  buildNotificationItems,
   buildPostShareUrl,
   computeAnalyticsSummary,
   computeCommunityStats,
@@ -11,6 +12,7 @@ import {
   filterPitches,
   filterPosts,
   filterPostsByRole,
+  formatExactDateTime,
   formatRelativeTime,
   getConnectionStateForMember,
   getInitials,
@@ -22,6 +24,7 @@ import {
   makeConversationId,
   parseTagsInput,
   rankFeedAlgorithmically,
+  resolveCanonicalAuthorId,
   synthesizeVirtualMembersFromPosts,
   validateChatMessagePayload,
   validateCommentPayload,
@@ -549,3 +552,161 @@ test('validateSponsorSlot, validatePartnerInquiry, attachment chat validation, a
   assert.equal(validateChatMessagePayload('', '', true).ok, true);
   assert.ok(buildPostShareUrl('post_123').includes('post=post_123'));
 });
+
+test('formatExactDateTime formats valid timestamps and returns empty for invalid inputs', () => {
+  assert.equal(formatExactDateTime(0), '');
+  assert.equal(formatExactDateTime(NaN), '');
+  const formatted = formatExactDateTime(Date.UTC(2026, 5, 15, 14, 30, 0));
+  assert.ok(formatted.includes('2026'));
+  assert.ok(formatted.includes('Jun'));
+});
+
+test('resolveCanonicalAuthorId links author replies back to the exact post author profile', () => {
+  const webPost: FeedPost = {
+    ...samplePosts[0],
+    postId: 'web_hn_1',
+    authorId: 'web_dan',
+    authorName: 'Dan Abramov',
+    originalPoster: 'gaearon',
+    source: 'web',
+  };
+  assert.equal(
+    resolveCanonicalAuthorId({ authorId: 'ext_gaearon', authorName: 'gaearon' }, webPost, sampleMembers),
+    'web_dan',
+  );
+  assert.equal(
+    resolveCanonicalAuthorId({ authorId: 'ext_other', authorName: 'Dan Abramov' }, webPost, sampleMembers),
+    'web_dan',
+  );
+  assert.equal(
+    resolveCanonicalAuthorId({ authorId: 'ext_nadia', authorName: 'Nadia Patel' }, webPost, sampleMembers),
+    'u2',
+  );
+  assert.equal(
+    resolveCanonicalAuthorId({ authorId: 'u1', authorName: 'Someone Else' }, webPost, sampleMembers),
+    'u1',
+  );
+});
+
+test('buildNotificationItems aggregates connections, messages, replies, and fresh web posts', () => {
+  const webPost: FeedPost = {
+    ...samplePosts[1],
+    postId: 'web_fresh',
+    source: 'web',
+    createdAtMs: 9000,
+  };
+  const convos: ChatConversation[] = [
+    {
+      conversationId: 'me__u2',
+      participantIds: ['me', 'u2'],
+      participantAId: 'me',
+      participantBId: 'u2',
+      participantAName: 'Me',
+      participantARole: 'founder',
+      participantAAvatarUrl: '',
+      participantBName: 'Nadia Patel',
+      participantBRole: 'investor',
+      participantBAvatarUrl: '',
+      lastMessageText: 'Sent the term sheet summary.',
+      lastMessageSenderId: 'u2',
+      lastMessageAtMs: 8000,
+      unreadForA: 2,
+      unreadForB: 0,
+      createdAtMs: 1000,
+      updatedAtMs: 8000,
+    },
+  ];
+  const comments: Record<string, PostComment[]> = {
+    p1: [
+      {
+        commentId: 'c_reply',
+        postId: 'p1',
+        authorId: 'u2',
+        authorName: 'Nadia Patel',
+        authorRole: 'investor',
+        body: 'Great progress on pilots!',
+        replyToAuthorId: 'me',
+        createdAtMs: 7000,
+      },
+    ],
+  };
+
+  const items = buildNotificationItems({
+    currentUserId: 'me',
+    connections: sampleConnections,
+    conversations: convos,
+    posts: [...samplePosts, webPost],
+    commentsByPost: comments,
+    readIds: ['web_web_fresh'],
+  });
+
+  assert.equal(items[0]?.id, 'web_web_fresh');
+  assert.equal(items[0]?.read, true);
+  assert.ok(items.some((i) => i.kind === 'message' && !i.read));
+  assert.ok(items.some((i) => i.kind === 'reply' && !i.read));
+  assert.ok(items.some((i) => i.kind === 'connection' && i.id === 'conn_req_u2_me'));
+});
+
+test('rankFeedAlgorithmically refreshes feed using recentInteractions affinity signals', () => {
+  const now = 2_000_000_000;
+  const HOUR = 60 * 60 * 1000;
+  const feed: FeedPost[] = [
+    {
+      ...samplePosts[0],
+      postId: 'interacted_post',
+      authorId: 'u_climate',
+      authorRole: 'founder',
+      category: 'build_log',
+      tags: ['Climate', 'Hardware'],
+      createdAtMs: now - 3 * HOUR,
+      likesCount: 5,
+      commentsCount: 1,
+    },
+    {
+      ...samplePosts[0],
+      postId: 'related_fresh',
+      authorId: 'u_climate',
+      authorRole: 'founder',
+      category: 'build_log',
+      tags: ['Climate', 'Energy'],
+      createdAtMs: now - 3 * HOUR,
+      likesCount: 5,
+      commentsCount: 1,
+    },
+    {
+      ...samplePosts[1],
+      postId: 'unrelated_post',
+      authorId: 'u_other',
+      authorRole: 'investor',
+      category: 'thesis',
+      tags: ['Crypto'],
+      createdAtMs: now - 3 * HOUR,
+      likesCount: 5,
+      commentsCount: 1,
+    },
+  ];
+
+  const ranked = rankFeedAlgorithmically(feed, {
+    userRole: 'investor',
+    interests: [],
+    lastViewedPostMs: 0,
+    nowMs: now,
+    recentInteractions: [
+      {
+        postId: 'interacted_post',
+        category: 'build_log',
+        authorId: 'u_climate',
+        tags: ['Climate', 'Hardware'],
+        interactedAtMs: now - 10 * 60 * 1000,
+        weight: 2,
+      },
+    ],
+  }).ranked;
+
+  assert.equal(ranked[0]?.postId, 'related_fresh');
+  const relatedIdx = ranked.findIndex((p) => p.postId === 'related_fresh');
+  const interactedIdx = ranked.findIndex((p) => p.postId === 'interacted_post');
+  assert.ok(relatedIdx < interactedIdx, 'Related un-interacted post should outrank already-interacted post');
+});
+
+

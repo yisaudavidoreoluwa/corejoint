@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   ArrowUpRight,
   BadgeCheck,
   Ban,
   BarChart3,
   Eye,
   EyeOff,
+  Globe2,
   Lock,
   Plus,
   RefreshCw,
@@ -15,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
+import { GlobalAuthGuide } from './GlobalAuthGuide';
 import {
   formatRelativeTime,
   ROLE_LABELS,
@@ -58,9 +61,10 @@ interface AdminViewProps {
   onOpenPostDetail: (post: FeedPost) => void;
   onOpenProfile?: (userId: string) => void;
   onOpenAuth: () => void;
+  analyticsPanel?: React.ReactNode;
 }
 
-type AdminTab = 'overview' | 'users' | 'posts' | 'ecosystem' | 'revenue' | 'security';
+type AdminTab = 'overview' | 'analytics' | 'users' | 'posts' | 'ecosystem' | 'revenue' | 'auth' | 'security';
 
 export function AdminView({
   isAdmin,
@@ -83,6 +87,7 @@ export function AdminView({
   onOpenPostDetail,
   onOpenProfile,
   onOpenAuth,
+  analyticsPanel,
 }: AdminViewProps) {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [memberSearch, setMemberSearch] = useState('');
@@ -194,7 +199,7 @@ export function AdminView({
         sponsoredSlotsEnabled: sponsorsEnabled,
         maintenanceBanner: bannerDraft.trim(),
       });
-      setFeedback('Platform settings saved and synced live.');
+      setFeedback('Platform settings saved.');
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'Unable to save settings.');
     } finally {
@@ -251,7 +256,7 @@ export function AdminView({
             setSyncing(true);
             try {
               await onSyncWebNow();
-              setFeedback('Community threads synced.');
+              setFeedback('Feed updated.');
             } finally {
               setSyncing(false);
             }
@@ -260,7 +265,7 @@ export function AdminView({
           className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#B3001B] text-white text-xs font-semibold shadow-rupal-crimson hover:bg-[#900016] cursor-pointer disabled:opacity-60"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
-          <span>{syncing ? 'Syncing...' : 'Sync Community'}</span>
+          <span>{syncing ? 'Updating...' : 'Update Feed'}</span>
         </button>
       </section>
 
@@ -268,10 +273,12 @@ export function AdminView({
       <div className="flex items-center gap-1 p-1.5 bg-white rounded-2xl shadow-rupal-sm overflow-x-auto no-scrollbar">
         {([
           ['overview', 'Dashboard'],
+          ['analytics', 'Analytics'],
           ['users', `Users (${members.length})`],
           ['posts', `Posts (${posts.length})`],
           ['ecosystem', '5k Sunset'],
           ['revenue', `Revenue (${partnerInquiries.length})`],
+          ['auth', 'Global Auth'],
           ['security', 'Audit & Security'],
         ] as Array<[AdminTab, string]>).map(([id, label]) => (
           <button
@@ -312,7 +319,7 @@ export function AdminView({
                 {posts.length}
               </p>
               <p className="text-[11px] text-zinc-400">
-                {realPostsCount} member · {webPostsCount} synced · {samplePostsCount} sample
+                {realPostsCount} member · {webPostsCount} web · {samplePostsCount} sample
               </p>
             </div>
             <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-rupal-sm space-y-1">
@@ -347,6 +354,16 @@ export function AdminView({
                   Manage
                 </button>
               </div>
+              <div className="h-3 w-full rounded-full overflow-hidden flex bg-[#F5F5F7]">
+                {roleBreakdown.map((item) => (
+                  <div
+                    key={`stack_${item.label}`}
+                    className={`h-full ${item.color} transition-all`}
+                    style={{ width: `${Math.max(item.count > 0 ? 4 : 0, item.pct)}%` }}
+                    title={`${item.label}: ${item.count} (${item.pct}%)`}
+                  />
+                ))}
+              </div>
               <div className="space-y-3">
                 {roleBreakdown.map((item) => (
                   <div key={item.label} className="space-y-1">
@@ -378,6 +395,16 @@ export function AdminView({
                 >
                   Moderate
                 </button>
+              </div>
+              <div className="h-3 w-full rounded-full overflow-hidden flex bg-[#F5F5F7]">
+                {contentBreakdown.map((item) => (
+                  <div
+                    key={`cstack_${item.label}`}
+                    className={`h-full ${item.color} transition-all`}
+                    style={{ width: `${Math.max(item.count > 0 ? 4 : 0, item.pct)}%` }}
+                    title={`${item.label}: ${item.count} (${item.pct}%)`}
+                  />
+                ))}
               </div>
               <div className="space-y-3">
                 {contentBreakdown.map((item) => (
@@ -431,13 +458,91 @@ export function AdminView({
             </p>
           </div>
 
+          {/* Live Activity Pulse + Global Auth Status */}
+          <div className="grid md:grid-cols-3 gap-4">
+            <div className="md:col-span-2 bg-white rounded-3xl shadow-rupal-sm p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display font-bold text-base text-[#0B0B0B] inline-flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-[#B3001B]" aria-hidden="true" />
+                  <span>Live Activity Pulse</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setTab('posts')}
+                  className="text-xs font-semibold text-[#B3001B] hover:underline cursor-pointer"
+                >
+                  All posts
+                </button>
+              </div>
+              {posts.length === 0 ? (
+                <p className="text-xs text-zinc-500">Waiting for community posts.</p>
+              ) : (
+                <div className="space-y-2">
+                  {posts.slice(0, 4).map((p) => (
+                    <button
+                      key={`pulse_${p.postId}`}
+                      type="button"
+                      onClick={() => onOpenPostDetail(p)}
+                      className="w-full flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#F5F5F7] hover:shadow-rupal-xs transition-all text-left cursor-pointer group"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-[#0B0B0B] truncate group-hover:text-[#B3001B]">
+                          {p.title}
+                        </p>
+                        <p className="text-[11px] text-zinc-500 truncate">
+                          {p.authorName} · {p.source === 'web' ? p.sourceName || 'Web' : 'Core Joint'} · {formatRelativeTime(p.createdAtMs)}
+                        </p>
+                      </div>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400 group-hover:text-[#B3001B] shrink-0" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              )}
+              {auditLogs.length > 0 && (
+                <div className="pt-2 space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
+                    Latest Admin Actions
+                  </p>
+                  {auditLogs.slice(0, 3).map((log) => (
+                    <div key={`p_log_${log.logId}`} className="flex items-center justify-between gap-2 text-xs text-zinc-600">
+                      <span className="truncate font-medium">{log.summary}</span>
+                      <span className="text-[11px] text-zinc-400 shrink-0 tabular-nums">{formatRelativeTime(log.createdAtMs)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-[#0B0B0B] text-white rounded-3xl shadow-rupal-dark p-5 sm:p-6 flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-[#B3001B] flex items-center justify-center shadow-rupal-crimson">
+                  <Globe2 className="w-5 h-5 text-white" aria-hidden="true" />
+                </div>
+                <h2 className="font-display font-bold text-base text-white">
+                  Global Auth Setup
+                </h2>
+                <p className="text-xs text-zinc-300 leading-relaxed">
+                  Guest access is disabled. Follow the 5-step checklist to authorize production domains, Google OAuth consent, and email templates worldwide.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('auth')}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-[#0B0B0B] text-xs font-bold hover:bg-[#B3001B] hover:text-white transition-all cursor-pointer"
+              >
+                <span>Open Global Auth Guide</span>
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
           {/* Quick Actions */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {([
               ['users', 'Manage Users', `${members.length} profiles`],
               ['posts', 'Moderate Posts', `${posts.length} threads`],
               ['revenue', 'Partner & Revenue', `${partnerInquiries.length} inquiries`],
-              ['security', 'Audit Log', `${auditLogs.length} entries`],
+              ['auth', 'Global Auth', '5-step rollout'],
             ] as Array<[AdminTab, string, string]>).map(([target, label, sub]) => (
               <button
                 key={target}
@@ -455,6 +560,17 @@ export function AdminView({
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Full Platform Analytics (Admin Only) */}
+      {tab === 'analytics' && (
+        <div>
+          {analyticsPanel || (
+            <div className="bg-white rounded-3xl shadow-rupal-sm p-8 text-center text-xs text-zinc-500">
+              Platform analytics are ready inside this admin console.
+            </div>
+          )}
         </div>
       )}
 
@@ -871,6 +987,13 @@ export function AdminView({
         </div>
       )}
 
+      {/* Global Authentication Guide */}
+      {tab === 'auth' && (
+        <section className="bg-white rounded-3xl shadow-rupal-sm p-5 sm:p-7">
+          <GlobalAuthGuide />
+        </section>
+      )}
+
       {/* Audit & Security */}
       {tab === 'security' && (
         <div className="space-y-4">
@@ -880,7 +1003,7 @@ export function AdminView({
               <li>• Admin actions enforced both in UI and server-side database rules for verified admin email.</li>
               <li>• Safe file upload allow-list blocks executable, script, HTML, and SVG files across posts and chat.</li>
               <li>• Private chat messages and file attachments strictly restricted to the two conversation participants.</li>
-              <li>• Live reply sync uses a strict allow-list across connected community forums (Founder Forum, Builder Community, Maker Circle, Open Source).</li>
+              <li>• Community reply loading uses a strict allow-list across connected forums (Founder Forum, Builder Community, Maker Circle, Open Source).</li>
               <li>• API rate limiting, security headers, 512 KB payload cap, and sanitized error reporting active.</li>
             </ul>
           </section>

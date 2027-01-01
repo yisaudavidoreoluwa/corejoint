@@ -231,7 +231,8 @@ service cloud.firestore {
           'commentId', 'postId', 'authorId', 'authorName', 'authorRole', 'body', 'createdAt'
         ]) &&
         data.keys().hasOnly([
-          'commentId', 'postId', 'authorId', 'authorName', 'authorRole', 'body', 'createdAt'
+          'commentId', 'postId', 'authorId', 'authorName', 'authorRole', 'body',
+          'parentCommentId', 'replyToAuthorId', 'replyToAuthorName', 'createdAt'
         ]) &&
         isValidId(data.commentId) &&
         isValidId(data.postId) &&
@@ -239,6 +240,9 @@ service cloud.firestore {
         isValidString(data.authorName, 1, 80) &&
         isValidRole(data.authorRole) &&
         isValidString(data.body, 1, 800) &&
+        (!('parentCommentId' in data) || data.parentCommentId == '' || isValidString(data.parentCommentId, 1, 140)) &&
+        (!('replyToAuthorId' in data) || data.replyToAuthorId == '' || isValidString(data.replyToAuthorId, 1, 140)) &&
+        (!('replyToAuthorName' in data) || isValidString(data.replyToAuthorName, 0, 80)) &&
         data.createdAt is timestamp;
     }
 
