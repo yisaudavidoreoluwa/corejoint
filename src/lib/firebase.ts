@@ -140,6 +140,9 @@ export function handleFirestoreError(
   console.error('Firestore operation failed:', { operationType, path: safePath, code: code || 'unknown' });
 
   if (code === 'permission-denied' || rawMessage.toLowerCase().includes('insufficient permissions')) {
+    if (auth?.currentUser && !auth.currentUser.emailVerified) {
+      throw new Error('Please verify your email address before posting or saving changes.');
+    }
     throw new Error('You do not have permission to perform this action.');
   }
   if (code === 'unauthenticated') {

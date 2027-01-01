@@ -9,6 +9,7 @@ import {
   LogOut,
   MapPin,
   MessageCircle,
+  Settings,
   Trash2,
   UserPlus,
   X,
@@ -65,6 +66,7 @@ interface ProfileViewProps {
   externalCommentsByPost?: Record<string, ExternalComment[]>;
   externalCommentsLoadingMap?: Record<string, boolean>;
   onSyncExternalComments?: (post: FeedPost) => void;
+  onOpenSettings?: () => void;
   onSignOut?: () => void;
 }
 
@@ -94,6 +96,7 @@ export function ProfileView({
   externalCommentsByPost = {},
   externalCommentsLoadingMap = {},
   onSyncExternalComments,
+  onOpenSettings,
   onSignOut,
 }: ProfileViewProps) {
   const isOwnProfile = member.userId === currentUser.userId;
@@ -433,6 +436,16 @@ export function ProfileView({
                       </>
                     )}
                   </button>
+                  {onOpenSettings && (
+                    <button
+                      type="button"
+                      onClick={onOpenSettings}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F5F5F7] text-xs font-semibold text-[#0B0B0B] shadow-rupal-xs hover:bg-[#0B0B0B] hover:text-white transition-all cursor-pointer"
+                    >
+                      <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Settings</span>
+                    </button>
+                  )}
                   {onSignOut && (
                     <button
                       type="button"

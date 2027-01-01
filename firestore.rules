@@ -168,8 +168,8 @@ service cloud.firestore {
         isValidString(data.authorHeadline, 0, 140) &&
         isSafeHttpsOrEmpty(data.authorAvatarUrl, 400) &&
         isValidCategory(data.category) &&
-        isValidString(data.title, 3, 140) &&
-        isValidString(data.body, 10, 3000) &&
+        isValidString(data.title, 0, 140) &&
+        isValidString(data.body, 0, 3000) &&
         isValidString(data.codeSnippet, 0, 1200) &&
         isValidStringArray(data.tags, 5) &&
         isValidStage(data.stage) &&

@@ -382,9 +382,11 @@ export function PostDetailView({
           </span>
         </div>
 
-        <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight leading-tight text-[#0B0B0B]">
-          {post.title}
-        </h1>
+        {post.title.trim() && (
+          <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight leading-tight text-[#0B0B0B]">
+            {post.title}
+          </h1>
+        )}
 
         {/* Author Row */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-[#F5F5F7]">
@@ -471,7 +473,7 @@ export function PostDetailView({
           >
             <img
               src={media.src}
-              alt={post.title}
+              alt={post.title || post.body.slice(0, 60) || 'Post image'}
               referrerPolicy="no-referrer"
               className="w-full max-h-[540px] object-cover bg-[#F5F5F7]"
             />
@@ -494,18 +496,21 @@ export function PostDetailView({
           </div>
         )}
 
-        {/* Full Post Body (Fetched In-App for Third-Party Posts) */}
-        <div className="space-y-3">
-          {fullArticleLoading && (
-            <div className="inline-flex items-center gap-2 rounded-full bg-[#F5F5F7] px-3.5 py-1.5 text-xs font-semibold text-zinc-600">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B3001B]" aria-hidden="true" />
-              <span>Loading full article inside Core Joint...</span>
-            </div>
-          )}
-          <div className="text-[15px] sm:text-base leading-relaxed text-zinc-800 whitespace-pre-line max-w-[74ch]">
-            {fullArticleBody || post.body}
+        {(fullArticleLoading || (fullArticleBody || post.body).trim()) && (
+          <div className="space-y-3">
+            {fullArticleLoading && (
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#F5F5F7] px-3.5 py-1.5 text-xs font-semibold text-zinc-600">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B3001B]" aria-hidden="true" />
+                <span>Loading full article inside Core Joint...</span>
+              </div>
+            )}
+            {(fullArticleBody || post.body).trim() && (
+              <div className="text-[15px] sm:text-base leading-relaxed text-zinc-800 whitespace-pre-line max-w-[74ch]">
+                {fullArticleBody || post.body}
+              </div>
+            )}
           </div>
-        </div>
+        )}
 
         {post.codeSnippet && (
           <pre className="bg-[#0B0B0B] text-zinc-100 font-mono text-xs sm:text-[13px] leading-relaxed p-4 sm:p-5 rounded-2xl shadow-rupal-dark overflow-x-auto">
@@ -756,7 +761,7 @@ export function PostDetailView({
           </button>
           <img
             src={media.src}
-            alt={post.title}
+            alt={post.title || post.body.slice(0, 60) || 'Expanded post image'}
             onClick={(e) => e.stopPropagation()}
             className="max-w-full max-h-[88dvh] rounded-2xl shadow-rupal-dark object-contain"
           />

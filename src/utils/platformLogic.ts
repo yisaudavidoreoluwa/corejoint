@@ -162,6 +162,23 @@ export function parseTagsInput(raw: string): string[] {
     .slice(0, BLUEPRINT_LIMITS.tagsMax);
 }
 
+export function isPostInYearRange(
+  createdAtMs: number,
+  minYear = 2026,
+  maxYear = 2027,
+): boolean {
+  if (!Number.isFinite(createdAtMs) || createdAtMs <= 0) return false;
+  const year = new Date(createdAtMs).getUTCFullYear();
+  return year >= minYear && year <= maxYear;
+}
+
+export function isBoilerplateStubBody(body?: string | null): boolean {
+  if (!body) return false;
+  return /(open this post to read|open to read the full thread|engineering and product thread shared by|shared by @?[\w.-]+ in the founder network|startup discussion shared by @?[\w.-]+\.|open-source saas project actively built by)/i.test(
+    body,
+  );
+}
+
 export function validatePostPayload(input: {
   category: PostCategory;
   title: string;
@@ -170,17 +187,23 @@ export function validatePostPayload(input: {
   stage?: FundingStage;
   fundingTarget?: string;
   traction?: string;
+  hasMedia?: boolean;
+  hasAttachment?: boolean;
 }): { ok: boolean; error?: string } {
   const title = input.title.trim();
   const body = input.body.trim();
-  if (title.length < BLUEPRINT_LIMITS.postTitleMin) {
-    return { ok: false, error: `Title must be at least ${BLUEPRINT_LIMITS.postTitleMin} characters.` };
+  const hasAnyContent =
+    title.length > 0 ||
+    body.length > 0 ||
+    Boolean(input.hasMedia) ||
+    Boolean(input.hasAttachment) ||
+    (input.codeSnippet ?? '').trim().length > 0;
+
+  if (!hasAnyContent) {
+    return { ok: false, error: 'Add text, an image, a video, or a document before posting.' };
   }
   if (title.length > BLUEPRINT_LIMITS.postTitleMax) {
     return { ok: false, error: `Title cannot exceed ${BLUEPRINT_LIMITS.postTitleMax} characters.` };
-  }
-  if (body.length < BLUEPRINT_LIMITS.postBodyMin) {
-    return { ok: false, error: `Post body must be at least ${BLUEPRINT_LIMITS.postBodyMin} characters.` };
   }
   if (body.length > BLUEPRINT_LIMITS.postBodyMax) {
     return { ok: false, error: `Post body cannot exceed ${BLUEPRINT_LIMITS.postBodyMax} characters.` };
@@ -189,9 +212,6 @@ export function validatePostPayload(input: {
     return { ok: false, error: `Code snippet cannot exceed ${BLUEPRINT_LIMITS.codeSnippetMax} characters.` };
   }
   if (input.category === 'pitch') {
-    if (!input.stage) {
-      return { ok: false, error: 'Select a funding stage for your pitch.' };
-    }
     if ((input.fundingTarget ?? '').trim().length > BLUEPRINT_LIMITS.fundingTargetMax) {
       return { ok: false, error: 'Funding target is too long.' };
     }

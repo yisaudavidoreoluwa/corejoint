@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
   Bookmark,
@@ -102,6 +102,24 @@ export function PostCard({
   const [fullImage, setFullImage] = useState<string>('');
   const [fullPublishedAtMs, setFullPublishedAtMs] = useState<number | null>(null);
   const [loadingFullText, setLoadingFullText] = useState(false);
+  const [isTruncated, setIsTruncated] = useState(false);
+  const bodyRef = useRef<HTMLParagraphElement | null>(null);
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el || expandedBody) return;
+    const measure = () => {
+      setIsTruncated(el.scrollHeight > el.clientHeight + 2);
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (ro) ro.observe(el);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [post.body, expandedBody]);
 
   const handleDownloadAttachment = async () => {
     if (!post.hasAttachment || downloadingDoc) return;
@@ -279,43 +297,50 @@ export function PostCard({
       </div>
 
       {/* Content */}
-      {onOpenDetail ? (
-        <button
-          type="button"
-          onClick={() => onOpenDetail(post)}
-          className="block text-left group cursor-pointer mb-1.5"
-        >
-          <h2 className="font-display font-bold text-[15px] leading-snug text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors">
+      {post.title.trim() && (
+        onOpenDetail ? (
+          <button
+            type="button"
+            onClick={() => onOpenDetail(post)}
+            className="block text-left group cursor-pointer mb-1.5"
+          >
+            <h2 className="font-display font-bold text-[15px] leading-snug text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors">
+              {post.title}
+            </h2>
+          </button>
+        ) : (
+          <h2 className="font-display font-bold text-[15px] leading-snug text-[#0B0B0B] mb-1.5">
             {post.title}
           </h2>
-        </button>
-      ) : (
-        <h2 className="font-display font-bold text-[15px] leading-snug text-[#0B0B0B] mb-1.5">
-          {post.title}
-        </h2>
+        )
       )}
 
-      <p
-        className={`text-[13px] leading-relaxed text-zinc-700 whitespace-pre-line mb-1.5 max-w-[70ch] ${
-          expandedBody ? '' : 'line-clamp-4'
-        }`}
-      >
-        {fullText && expandedBody ? fullText : post.body}
-      </p>
-      {loadingFullText && (
-        <p className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500 mb-2">
-          <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-          Loading...
-        </p>
-      )}
-      {(isWebPost || post.body.length > 220) && (
-        <button
-          type="button"
-          onClick={handleReadFullInline}
-          className="text-[12px] font-semibold text-[#B3001B] hover:underline mb-3 cursor-pointer"
-        >
-          {expandedBody ? 'See less' : 'See more...'}
-        </button>
+      {post.body.trim() && (
+        <>
+          <p
+            ref={bodyRef}
+            className={`text-[13px] leading-relaxed text-zinc-700 whitespace-pre-line mb-1.5 max-w-[70ch] ${
+              expandedBody ? '' : 'line-clamp-4'
+            }`}
+          >
+            {fullText && expandedBody ? fullText : post.body}
+          </p>
+          {loadingFullText && (
+            <p className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500 mb-2">
+              <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+              Loading...
+            </p>
+          )}
+          {(isTruncated || expandedBody) && (
+            <button
+              type="button"
+              onClick={handleReadFullInline}
+              className="text-[12px] font-semibold text-[#B3001B] hover:underline mb-3 cursor-pointer"
+            >
+              {expandedBody ? 'See less' : 'See more...'}
+            </button>
+          )}
+        </>
       )}
 
       {/* Optional code snippet */}

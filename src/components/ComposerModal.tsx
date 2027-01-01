@@ -208,6 +208,7 @@ export function ComposerModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const effectiveStage: FundingStage = category === 'pitch' ? stage : '';
+    const hasMedia = Boolean(uploadedImageDataUrl || localVideoObjectUrl || mediaUrlInput.trim());
     const validation = validatePostPayload({
       category,
       title,
@@ -216,6 +217,8 @@ export function ComposerModal({
       stage: effectiveStage,
       fundingTarget,
       traction,
+      hasMedia,
+      hasAttachment: Boolean(docAttachment),
     });
     if (!validation.ok) {
       setError(validation.error || 'Please review your post.');
@@ -322,7 +325,7 @@ export function ComposerModal({
 
           <div>
             <label htmlFor="post-title" className="block text-xs font-semibold text-[#0B0B0B] mb-1.5">
-              Headline
+              Headline <span className="font-normal text-zinc-500">(optional)</span>
             </label>
             <input
               id="post-title"
@@ -343,7 +346,7 @@ export function ComposerModal({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label htmlFor="post-body" className="text-xs font-semibold text-[#0B0B0B]">
-                Details
+                Details <span className="font-normal text-zinc-500">(optional if adding photo, video, or doc)</span>
               </label>
               <button
                 type="button"

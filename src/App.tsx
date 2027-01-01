@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Rocket,
   Search,
+  Settings,
   Shield,
   Sparkles,
   User as UserIcon,
@@ -88,6 +89,8 @@ import {
   getConnectionStateForMember,
   getUnreadMessagesCount,
   isAdminEmail,
+  isBoilerplateStubBody,
+  isPostInYearRange,
   isSafeHttpsUrl,
   isVirtualUserId,
   makeConnectionId,
@@ -120,6 +123,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { ThemeToggle } from './components/ThemeToggle';
 import { NotificationBell } from './components/NotificationBell';
 import { SharePostModal } from './components/SharePostModal';
+import { SettingsView, type NotificationPrefs } from './components/SettingsView';
 import { fetchAgentPosts, fetchExternalComments, triggerAgentSync } from './services/aiClient';
 import type {
   AdminAuditLog,
@@ -209,6 +213,7 @@ const VIEW_TITLES: Record<AppView, string> = {
   profile: 'Profile',
   'post-detail': 'Post Details',
   partner: 'Partner & Pro',
+  settings: 'Settings',
   admin: 'Admin Dashboard',
 };
 
@@ -230,7 +235,14 @@ const FEED_CURSOR_PREFIX = 'core_joint_feed_cursor_v1_';
 const GUEST_CHAT_KEY = 'core_joint_guest_chat_v1';
 const THEME_KEY = 'cj_theme';
 const NOTIF_READ_KEY = 'cj_notif_read_v1';
+const NOTIF_PREFS_KEY = 'cj_notif_prefs_v1';
 const RECENT_INTERACTIONS_KEY = 'cj_recent_interactions_v1';
+const DEFAULT_NOTIF_PREFS: NotificationPrefs = {
+  connections: true,
+  messages: true,
+  replies: true,
+  newPosts: true,
+};
 const INITIAL_VISIBLE_POSTS = 10;
 const LOAD_MORE_STEP = 8;
 
@@ -351,6 +363,7 @@ export default function App() {
       initialViewParam === 'connections' ||
       initialViewParam === 'profile' ||
       initialViewParam === 'partner' ||
+      initialViewParam === 'settings' ||
       initialViewParam === 'admin'
     ) {
       return initialViewParam;
@@ -419,6 +432,9 @@ export default function App() {
       return [];
     }
   });
+  const recentInteractionsRef = useRef<RecentInteractionSignal[]>(recentInteractions);
+  const [rankingEpoch, setRankingEpoch] = useState(0);
+  const frozenFeedOrderRef = useRef<{ key: string; ids: string[] }>({ key: '', ids: [] });
   const [members, setMembers] = useState<MemberProfile[]>(SEED_MEMBERS);
   const [commentsByPost, setCommentsByPost] = useState<Record<string, PostComment[]>>(SEED_COMMENTS);
   const [expandedCloudPostIds, setExpandedCloudPostIds] = useState<string[]>([]);
@@ -466,6 +482,21 @@ export default function App() {
       return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
     } catch {
       return [];
+    }
+  });
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(() => {
+    try {
+      const raw = window.localStorage.getItem(NOTIF_PREFS_KEY);
+      if (!raw) return DEFAULT_NOTIF_PREFS;
+      const parsed = JSON.parse(raw) as Partial<NotificationPrefs>;
+      return {
+        connections: parsed.connections !== false,
+        messages: parsed.messages !== false,
+        replies: parsed.replies !== false,
+        newPosts: parsed.newPosts !== false,
+      };
+    } catch {
+      return DEFAULT_NOTIF_PREFS;
     }
   });
   const [notice, setNotice] = useState<{ text: string; tone: 'default' | 'error' } | null>(null);
@@ -781,15 +812,51 @@ export default function App() {
       interactedAtMs: Date.now(),
       weight,
     };
-    setRecentInteractions((prev) => {
-      const next = [signal, ...prev.filter((item) => item.postId !== post.postId)].slice(0, 25);
-      try {
-        window.localStorage.setItem(RECENT_INTERACTIONS_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
-      return next;
-    });
+    const next = [signal, ...recentInteractionsRef.current.filter((item) => item.postId !== post.postId)].slice(0, 25);
+    recentInteractionsRef.current = next;
+    try {
+      window.localStorage.setItem(RECENT_INTERACTIONS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const refreshFeedRanking = useCallback(() => {
+    setRecentInteractions([...recentInteractionsRef.current]);
+    setRankingEpoch((prev) => prev + 1);
+  }, []);
+
+  const handleUpdateNotifPrefs = useCallback((next: NotificationPrefs) => {
+    setNotifPrefs(next);
+    try {
+      window.localStorage.setItem(NOTIF_PREFS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleUpdateInterests = useCallback((next: string[]) => {
+    const cleaned = next.slice(0, 10);
+    setOnboardingInterests(cleaned);
+    try {
+      const raw = window.localStorage.getItem(PREFS_KEY);
+      const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      window.localStorage.setItem(PREFS_KEY, JSON.stringify({ ...prev, interests: cleaned }));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleResetFeedSignals = useCallback(() => {
+    recentInteractionsRef.current = [];
+    setRecentInteractions([]);
+    try {
+      window.localStorage.removeItem(RECENT_INTERACTIONS_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    setRankingEpoch((prev) => prev + 1);
+    showNotice('Feed recommendations reset.');
   }, []);
 
   // Admin-only real-time streams (enforced server-side by Firestore rules)
@@ -989,10 +1056,14 @@ export default function App() {
     const merged = new Map<string, FeedPost>();
     for (const p of posts) {
       if (p.source === 'seed' || p.postId.startsWith('seed_')) continue;
+      if (!isPostInYearRange(p.createdAtMs)) continue;
+      if (isBoilerplateStubBody(p.body)) continue;
       const resolvedAvatar = memberAvatarById.get(p.authorId);
       merged.set(p.postId, resolvedAvatar ? { ...p, authorAvatarUrl: resolvedAvatar } : p);
     }
     for (const wp of webPosts) {
+      if (!isPostInYearRange(wp.createdAtMs)) continue;
+      if (isBoilerplateStubBody(wp.body)) continue;
       if (!merged.has(wp.postId)) {
         const localLiked = webLikedIds.includes(wp.postId) ? 1 : 0;
         const localCommentCount = commentsByPost[wp.postId]?.length ?? 0;
@@ -1063,8 +1134,14 @@ export default function App() {
         posts: rawAllPosts,
         commentsByPost,
         readIds: readNotifIds,
+      }).filter((item) => {
+        if (item.kind === 'connection') return notifPrefs.connections;
+        if (item.kind === 'message') return notifPrefs.messages;
+        if (item.kind === 'reply' || item.kind === 'comment') return notifPrefs.replies;
+        if (item.kind === 'post') return notifPrefs.newPosts;
+        return true;
       }),
-    [resolvedProfile.userId, connections, allConversations, rawAllPosts, commentsByPost, readNotifIds],
+    [resolvedProfile.userId, connections, allConversations, rawAllPosts, commentsByPost, readNotifIds, notifPrefs],
   );
 
   const persistReadNotifIds = useCallback((ids: string[]) => {
@@ -1117,14 +1194,40 @@ export default function App() {
   const { ranked: rankedFeed, unseenIds } = useMemo(() => {
     const byCategory = filterPosts(allPosts, feedCategory, searchQuery);
     const byRole = filterPostsByRole(byCategory, feedRoleFilter);
-    return rankFeedAlgorithmically(byRole, {
+    const freshRank = rankFeedAlgorithmically(byRole, {
       userRole: profile.role,
       personaLabel: onboardingPersona,
       interests: onboardingInterests,
       lastViewedPostMs: feedBaselineMs,
       recentInteractions,
     });
-  }, [allPosts, feedCategory, feedRoleFilter, searchQuery, profile.role, onboardingPersona, onboardingInterests, feedBaselineMs, recentInteractions]);
+    const orderKey = `${feedCategory}|${feedRoleFilter}|${searchQuery}|${profile.role}|${feedBaselineMs}|${rankingEpoch}`;
+    if (frozenFeedOrderRef.current.key !== orderKey) {
+      frozenFeedOrderRef.current = {
+        key: orderKey,
+        ids: freshRank.ranked.map((p) => p.postId),
+      };
+      return freshRank;
+    }
+    // Keep existing posts locked in their current screen positions so likes/comments never jump posts
+    const byId = new Map(byRole.map((p) => [p.postId, p]));
+    const locked: FeedPost[] = [];
+    const seenIds = new Set<string>();
+    for (const id of frozenFeedOrderRef.current.ids) {
+      const match = byId.get(id);
+      if (match) {
+        locked.push(match);
+        seenIds.add(id);
+      }
+    }
+    for (const p of freshRank.ranked) {
+      if (!seenIds.has(p.postId)) {
+        locked.push(p);
+        frozenFeedOrderRef.current.ids.push(p.postId);
+      }
+    }
+    return { ranked: locked, unseenIds: freshRank.unseenIds };
+  }, [allPosts, feedCategory, feedRoleFilter, searchQuery, profile.role, onboardingPersona, onboardingInterests, feedBaselineMs, recentInteractions, rankingEpoch]);
 
   const visibleFeed = useMemo(
     () => rankedFeed.slice(0, visibleCount),
@@ -1199,6 +1302,7 @@ export default function App() {
       writeSavedCursor(profile.userId, latestMs);
       setFeedBaselineMs(latestMs);
     }
+    refreshFeedRanking();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1215,6 +1319,7 @@ export default function App() {
     } catch {
       showNotice('Feed is up to date.');
     } finally {
+      refreshFeedRanking();
       setIsRefreshingFeed(false);
     }
   };
@@ -1548,6 +1653,7 @@ export default function App() {
     navigateView('feed');
     setFeedCategory('all');
     setFeedRoleFilter('all');
+    refreshFeedRanking();
   };
 
   const handleToggleLike = async (post: FeedPost) => {
@@ -1595,12 +1701,13 @@ export default function App() {
   };
 
   const handleToggleBack = (post: FeedPost) => {
+    const label = (post.title || post.body || 'this post').slice(0, 36);
     setReactions((prev) => {
       const exists = prev.backedIds.includes(post.postId);
       const nextIds = exists
         ? prev.backedIds.filter((id) => id !== post.postId)
         : [...prev.backedIds, post.postId];
-      showNotice(exists ? 'Backing removed.' : `Backed "${post.title.slice(0, 36)}".`);
+      showNotice(exists ? 'Backing removed.' : `Backed "${label}".`);
       return { ...prev, backedIds: nextIds };
     });
   };
@@ -1617,25 +1724,6 @@ export default function App() {
           : `Collab request noted for ${post.authorName}!`,
       );
       return { ...prev, collabIds: nextIds };
-    });
-  };
-
-  const handleQuickPost = async (text: string, category: PostCategory) => {
-    const clean = text.trim();
-    const firstSentence = clean.split(/[.!?]/)[0]?.trim() || clean;
-    const title = firstSentence.slice(0, 88) || 'Quick builder update';
-    await handlePublishPost({
-      category,
-      title: title.length >= 3 ? title : 'Community update',
-      body: clean,
-      codeSnippet: '',
-      tags: onboardingInterests.slice(0, 2),
-      stage: '',
-      fundingTarget: '',
-      traction: '',
-      imageUrl: '',
-      mediaUrl: '',
-      mediaType: '',
     });
   };
 
@@ -1745,9 +1833,10 @@ export default function App() {
   };
 
   const handleConnectFromPost = async (post: FeedPost) => {
+    const label = (post.title || post.body || 'post').slice(0, 60);
     const member = allDiscoverableMembers.find((m) => m.userId === post.authorId);
     if (member) {
-      await handleSendConnection(member, `Loved your post "${post.title.slice(0, 60)}" on Core Joint.`);
+      await handleSendConnection(member, `Loved your post "${label}" on Core Joint.`);
       return;
     }
     await handleSendConnection(
@@ -1767,7 +1856,7 @@ export default function App() {
         createdAtMs: post.createdAtMs,
         updatedAtMs: post.updatedAtMs,
       },
-      `Loved your post "${post.title.slice(0, 60)}" on Core Joint.`,
+      `Loved your post "${label}" on Core Joint.`,
     );
   };
 
@@ -2197,6 +2286,20 @@ export default function App() {
         <div className="space-y-2 pt-3">
           <button
             type="button"
+            onClick={() => navigateView('settings')}
+            aria-current={activeView === 'settings' ? 'page' : undefined}
+            className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
+              activeView === 'settings'
+                ? 'bg-[#B3001B] text-white'
+                : 'text-zinc-300 bg-white/6 hover:bg-white/12 hover:text-white'
+            }`}
+          >
+            <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Settings</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => navigateView('partner')}
             className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
               activeView === 'partner'
@@ -2360,7 +2463,8 @@ export default function App() {
                 {/* Inline Quick Composer for instant builder, founder & investor participation */}
                 <QuickComposerCard
                   profile={resolvedProfile}
-                  onQuickPost={handleQuickPost}
+                  isSignedIn={Boolean(firebaseUser)}
+                  onQuickPost={handlePublishPost}
                   onOpenFullComposer={(cat, opts) =>
                     handleOpenComposer(cat, null, { initialMediaTab: opts?.initialMediaTab ?? 'none' })
                   }
@@ -2833,6 +2937,7 @@ export default function App() {
               onRoastPitch={(target) => setRoastTarget(target)}
               onOpenAuth={handleOpenAuthPage}
               onOpenOnboarding={() => setShowOnboarding(true)}
+              onOpenSettings={() => navigateView('settings')}
               onSignOut={handleSignOut}
               onMessageMember={handleStartConversation}
               onOpenDetail={handleOpenPostDetail}
@@ -2910,6 +3015,66 @@ export default function App() {
               isSignedIn={Boolean(firebaseUser)}
               onSubmitInquiry={handleSubmitPartnerInquiry}
               onOpenAuth={handleOpenAuthPage}
+            />
+          )}
+
+          {activeView === 'settings' && (
+            <SettingsView
+              profile={resolvedProfile}
+              userEmail={firebaseUser?.email || ''}
+              isEmailVerified={Boolean(firebaseUser?.emailVerified)}
+              isAdmin={isAdmin}
+              theme={theme}
+              interests={onboardingInterests}
+              notifPrefs={notifPrefs}
+              onToggleTheme={handleToggleTheme}
+              onSaveProfile={async (patch) => {
+                const { avatarBlobDataUrl, coverBlobDataUrl, ...fields } = patch;
+                const nextAvatar =
+                  avatarBlobDataUrl === null
+                    ? ''
+                    : avatarBlobDataUrl
+                      ? avatarBlobDataUrl
+                      : resolvedProfile.avatarUrl;
+                const nextCover =
+                  coverBlobDataUrl === null
+                    ? ''
+                    : coverBlobDataUrl
+                      ? coverBlobDataUrl
+                      : resolvedProfile.coverUrl || '';
+                const updated: MemberProfile = {
+                  ...resolvedProfile,
+                  ...fields,
+                  avatarUrl: nextAvatar,
+                  coverUrl: nextCover,
+                  hasCustomAvatar:
+                    avatarBlobDataUrl === null
+                      ? false
+                      : avatarBlobDataUrl
+                        ? true
+                        : resolvedProfile.hasCustomAvatar,
+                  hasCustomCover:
+                    coverBlobDataUrl === null
+                      ? false
+                      : coverBlobDataUrl
+                        ? true
+                        : resolvedProfile.hasCustomCover,
+                  updatedAtMs: Date.now(),
+                };
+                await handleSaveProfile(
+                  updated,
+                  avatarBlobDataUrl !== undefined || coverBlobDataUrl !== undefined
+                    ? { avatarBlobDataUrl, coverBlobDataUrl }
+                    : undefined,
+                );
+              }}
+              onUpdateNotifPrefs={handleUpdateNotifPrefs}
+              onUpdateInterests={handleUpdateInterests}
+              onResetFeedSignals={handleResetFeedSignals}
+              onResetPassword={handleResetPassword}
+              onSignOut={handleSignOut}
+              onOpenAdmin={() => navigateView('admin')}
+              onOpenPartner={() => navigateView('partner')}
             />
           )}
 
@@ -3048,6 +3213,7 @@ export default function App() {
                   ['pitches', 'Pitches & Joints', Rocket],
                   ['people', 'People Directory', Users],
                   ['ai-lab', 'AI Lab', Sparkles],
+                  ['settings', 'Settings', Settings],
                   ['partner', 'Partner & Pro', Handshake],
                 ] as Array<[AppView, string, typeof Home]>).map(([id, label, Icon]) => {
                   const active = activeView === id;

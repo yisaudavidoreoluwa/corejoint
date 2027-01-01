@@ -19,6 +19,8 @@ import {
   getUnreadCountForConversation,
   getUnreadMessagesCount,
   isAdminEmail,
+  isBoilerplateStubBody,
+  isPostInYearRange,
   isSafeHttpsUrl,
   isVirtualUserId,
   makeConversationId,
@@ -250,11 +252,14 @@ test('filterMembers filters by role and focus query', () => {
   assert.equal(filterMembers(sampleMembers, 'all', 'iot')[0]?.userId, 'u1');
 });
 
-test('validatePostPayload enforces blueprint rules', () => {
-  assert.equal(validatePostPayload({ category: 'build_log', title: 'Hi', body: 'Valid post body content.' }).ok, false);
-  assert.equal(validatePostPayload({ category: 'build_log', title: 'Shipped v1', body: 'Short' }).ok, false);
-  assert.equal(validatePostPayload({ category: 'pitch', title: 'New Pitch', body: 'We automate cold chain monitoring.', stage: '' }).ok, false);
-  assert.equal(validatePostPayload({ category: 'pitch', title: 'New Pitch', body: 'We automate cold chain monitoring.', stage: 'Seed' }).ok, true);
+test('validatePostPayload allows text-only, media-only, document-only, and combined posts', () => {
+  assert.equal(validatePostPayload({ category: 'build_log', title: '', body: '   ' }).ok, false);
+  assert.equal(validatePostPayload({ category: 'build_log', title: '', body: 'Short' }).ok, true);
+  assert.equal(validatePostPayload({ category: 'build_log', title: '', body: '', hasMedia: true }).ok, true);
+  assert.equal(validatePostPayload({ category: 'pitch', title: '', body: '', hasAttachment: true }).ok, true);
+  assert.equal(validatePostPayload({ category: 'pitch', title: 'New Pitch', body: 'We automate cold chain monitoring.', stage: '' }).ok, true);
+  assert.equal(validatePostPayload({ category: 'build_log', title: 'T'.repeat(141), body: 'Valid body.' }).ok, false);
+  assert.equal(validatePostPayload({ category: 'build_log', title: '', body: 'B'.repeat(3001) }).ok, false);
 });
 
 test('validateCommentPayload and validateProfilePayload enforce limits', () => {
@@ -709,4 +714,35 @@ test('rankFeedAlgorithmically refreshes feed using recentInteractions affinity s
   assert.ok(relatedIdx < interactedIdx, 'Related un-interacted post should outrank already-interacted post');
 });
 
+test('isPostInYearRange accepts only 2026-2027 timestamps', () => {
+  assert.equal(isPostInYearRange(Date.UTC(2025, 11, 31, 23, 59, 59)), false);
+  assert.equal(isPostInYearRange(Date.UTC(2026, 0, 1, 0, 0, 0)), true);
+  assert.equal(isPostInYearRange(Date.UTC(2026, 6, 15, 12, 0, 0)), true);
+  assert.equal(isPostInYearRange(Date.UTC(2027, 0, 1, 0, 0, 0)), true);
+  assert.equal(isPostInYearRange(Date.UTC(2027, 11, 31, 23, 59, 59)), true);
+  assert.equal(isPostInYearRange(Date.UTC(2028, 0, 1, 0, 0, 0)), false);
+  assert.equal(isPostInYearRange(0), false);
+});
 
+test('isBoilerplateStubBody detects placeholder stub text and keeps real content', () => {
+  assert.equal(
+    isBoilerplateStubBody('Engineering and product thread shared by @abhin4v. Open this post to read the full article and replies.'),
+    true,
+  );
+  assert.equal(
+    isBoilerplateStubBody('Shared by @jane in the founder network. Open to read the full thread.'),
+    true,
+  );
+  assert.equal(
+    isBoilerplateStubBody('Startup discussion shared by @alex.'),
+    true,
+  );
+  assert.equal(
+    isBoilerplateStubBody('Open-source SaaS project actively built by @team.'),
+    true,
+  );
+  assert.equal(
+    isBoilerplateStubBody('We cut inference latency by 62% by batching KV-cache reads across workers in Rust.'),
+    false,
+  );
+});

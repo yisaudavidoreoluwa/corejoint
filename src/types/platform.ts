@@ -18,6 +18,7 @@ export type AppView =
   | 'analytics'
   | 'connections'
   | 'profile'
+  | 'settings'
   | 'partner'
   | 'admin';
 
