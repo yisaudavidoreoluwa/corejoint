@@ -304,7 +304,7 @@ export function ComposerModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-4 pb-5 sm:px-7 sm:pb-7 space-y-4 sm:space-y-5">
+        <form onSubmit={handleSubmit} className="px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-7 sm:pb-7 space-y-4 sm:space-y-5">
           {/* Category segmented control */}
           <div className="flex flex-wrap gap-1.5 p-1.5 bg-[#F5F5F7] rounded-2xl shadow-rupal-xs">
             {CATEGORIES.map((item) => (
@@ -312,7 +312,7 @@ export function ComposerModal({
                 key={item.value}
                 type="button"
                 onClick={() => setCategory(item.value)}
-                className={`flex-1 min-w-[110px] px-3 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+                className={`flex-1 min-w-[calc(50%-0.25rem)] sm:min-w-[110px] px-3 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
                   category === item.value
                     ? 'bg-[#0B0B0B] text-white shadow-rupal-sm'
                     : 'text-zinc-600 hover:text-[#0B0B0B]'
@@ -344,7 +344,7 @@ export function ComposerModal({
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
               <label htmlFor="post-body" className="text-xs font-semibold text-[#0B0B0B]">
                 Details <span className="font-normal text-zinc-500">(optional if adding photo, video, or doc)</span>
               </label>

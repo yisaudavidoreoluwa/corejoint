@@ -229,7 +229,7 @@ export function SettingsView({
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display font-extrabold text-xl sm:text-2xl text-[#0B0B0B] tracking-tight">
             Settings
@@ -290,7 +290,7 @@ export function SettingsView({
         </aside>
 
         {/* Active Category Panel */}
-        <section className="lg:col-span-8 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-5 sm:p-7">
+        <section className="lg:col-span-8 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-7">
           {category === 'profile' && (
             <form onSubmit={handleSubmitProfile} className="space-y-5">
               <div>
@@ -339,7 +339,7 @@ export function SettingsView({
 
                 <div className="flex flex-wrap items-center gap-3">
                   <Avatar name={displayName || profile.displayName} src={effectiveAvatar} role={role} size="lg" />
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <input
                       ref={avatarInputRef}
                       type="file"
@@ -496,17 +496,19 @@ export function SettingsView({
                 </p>
               </div>
 
-              <div className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-[#F5F5F7]">
-                <div>
+              <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-[#F5F5F7]">
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-[#0B0B0B]">Theme Mode</p>
                   <p className="text-xs text-zinc-500">
                     Currently using {theme === 'dark' ? 'Dark' : 'Light'} mode.
                   </p>
                 </div>
-                <ThemeToggle theme={theme} onToggle={onToggleTheme} variant="pill" />
+                <div className="shrink-0">
+                  <ThemeToggle theme={theme} onToggle={onToggleTheme} variant="pill" />
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -573,7 +575,7 @@ export function SettingsView({
                     key={key}
                     className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-[#F5F5F7] cursor-pointer"
                   >
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-[#0B0B0B]">{title}</p>
                       <p className="text-xs text-zinc-500">{desc}</p>
                     </div>
@@ -581,7 +583,7 @@ export function SettingsView({
                       type="checkbox"
                       checked={notifPrefs[key]}
                       onChange={(e) => onUpdateNotifPrefs({ ...notifPrefs, [key]: e.target.checked })}
-                      className="w-4 h-4 accent-[#B3001B] cursor-pointer"
+                      className="w-4 h-4 shrink-0 accent-[#B3001B] cursor-pointer"
                     />
                   </label>
                 ))}
@@ -619,7 +621,7 @@ export function SettingsView({
                     );
                   })}
                 </div>
-                <form onSubmit={handleAddCustomInterest} className="flex gap-2 pt-1">
+                <form onSubmit={handleAddCustomInterest} className="flex flex-col min-[360px]:flex-row gap-2 pt-1">
                   <input
                     type="text"
                     value={newInterest}
@@ -629,7 +631,7 @@ export function SettingsView({
                   />
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-xl bg-[#0B0B0B] text-white text-xs font-semibold hover:bg-[#B3001B] cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-[#0B0B0B] text-white text-xs font-semibold hover:bg-[#B3001B] cursor-pointer shrink-0"
                   >
                     Add
                   </button>
@@ -637,7 +639,7 @@ export function SettingsView({
               </div>
 
               <div className="p-4 rounded-2xl bg-[#F5F5F7] flex flex-wrap items-center justify-between gap-3">
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-[#0B0B0B]">Reset Feed Recommendations</p>
                   <p className="text-xs text-zinc-500">
                     Clear your saved interaction history so the feed starts fresh from your role and topics.
@@ -682,7 +684,7 @@ export function SettingsView({
               </div>
 
               <div className="p-4 rounded-2xl bg-[#F5F5F7] flex flex-wrap items-center justify-between gap-3">
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-[#0B0B0B]">Password Reset</p>
                   <p className="text-xs text-zinc-500">
                     Send a secure reset link to your email address.
@@ -733,7 +735,7 @@ export function SettingsView({
                 <button
                   type="button"
                   onClick={onSignOut}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#0B0B0B] text-white text-xs font-semibold hover:bg-[#B3001B] transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0B0B0B] text-white text-xs font-semibold hover:bg-[#B3001B] transition-colors cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Log Out</span>

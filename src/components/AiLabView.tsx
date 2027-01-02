@@ -162,13 +162,13 @@ export function AiLabView({
               Test a pitch before talking to partners, spin a ridiculous startup concept with your friends, or translate investor slang into plain English.
             </p>
           </div>
-          <div className="flex flex-wrap gap-1.5 p-1.5 bg-white/10 rounded-2xl self-start">
+          <div className="flex items-center gap-1.5 p-1.5 bg-white/10 rounded-2xl w-full sm:w-auto self-start overflow-x-auto no-scrollbar">
             {TABS.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3.5 sm:px-4 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTab === tab.id
                     ? 'bg-[#B3001B] text-white shadow-rupal-crimson'
                     : 'text-zinc-200 hover:bg-white/10 hover:text-white'
@@ -179,7 +179,7 @@ export function AiLabView({
             ))}
           </div>
         </div>
-        <div className="lg:col-span-5 relative min-h-[200px] bg-zinc-900">
+        <div className="lg:col-span-5 relative min-h-[160px] sm:min-h-[200px] lg:min-h-0 bg-zinc-900">
           {!heroImgFailed && (
             <img
               src={GENERATED_ASSETS.aiLabSculpture}
@@ -311,7 +311,7 @@ export function AiLabView({
       {activeTab === 'mashup' && (
         <section className="grid lg:grid-cols-12 gap-3 sm:gap-7 items-stretch">
           <form onSubmit={handleRunMashup} className="lg:col-span-5 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-7 space-y-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Lightbulb className="w-4 h-4 text-[#B3001B]" aria-hidden="true" />
                 <h3 className="font-display font-bold text-lg text-[#0B0B0B]">Startup Mashup</h3>
@@ -387,16 +387,16 @@ export function AiLabView({
           <div className="lg:col-span-7 bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-7 min-h-[280px] sm:min-h-[360px] h-full flex flex-col justify-between">
             {mashupResult ? (
               <div className="space-y-4">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <p className="text-xs font-semibold text-[#B3001B] mb-1">
+                <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-4">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#B3001B] mb-1 break-words">
                       {domainA} · {domainB}
                     </p>
-                    <h4 className="font-display font-extrabold text-2xl text-[#0B0B0B]">
+                    <h4 className="font-display font-extrabold text-xl sm:text-2xl text-[#0B0B0B] break-words">
                       {mashupResult.startupName}
                     </h4>
                   </div>
-                  <span className="text-xs font-mono text-zinc-600 text-right max-w-[200px]">
+                  <span className="text-xs font-mono text-zinc-600 sm:text-right max-w-[200px]">
                     {mashupResult.mockValuation}
                   </span>
                 </div>

@@ -304,12 +304,12 @@ export function PostCard({
             onClick={() => onOpenDetail(post)}
             className="block text-left group cursor-pointer mb-1.5"
           >
-            <h2 className="font-display font-bold text-[15px] leading-snug text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors">
+            <h2 className="font-display font-bold text-[15px] leading-snug text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors break-words">
               {post.title}
             </h2>
           </button>
         ) : (
-          <h2 className="font-display font-bold text-[15px] leading-snug text-[#0B0B0B] mb-1.5">
+          <h2 className="font-display font-bold text-[15px] leading-snug text-[#0B0B0B] mb-1.5 break-words">
             {post.title}
           </h2>
         )
@@ -319,7 +319,7 @@ export function PostCard({
         <>
           <p
             ref={bodyRef}
-            className={`text-[13px] leading-relaxed text-zinc-700 whitespace-pre-line mb-1.5 max-w-[70ch] ${
+            className={`text-[13px] leading-relaxed text-zinc-700 whitespace-pre-line break-words mb-1.5 max-w-[70ch] ${
               expandedBody ? '' : 'line-clamp-4'
             }`}
           >
@@ -394,8 +394,8 @@ export function PostCard({
 
       {/* Optional attached document / pitch deck */}
       {post.hasAttachment && post.attachmentName && (
-        <div className="mb-3 sm:mb-4 flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-[#F5F5F7] shadow-rupal-xs">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="mb-3 sm:mb-4 flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-[#F5F5F7] shadow-rupal-xs">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <span className="w-9 h-9 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-rupal-xs">
               <FileText className="w-4 h-4 text-[#B3001B]" aria-hidden="true" />
             </span>
@@ -419,7 +419,7 @@ export function PostCard({
       )}
 
       {/* Plain Action Bar: Like, Comment, Share, Save */}
-      <div className="flex items-center justify-between gap-2 pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 gap-y-2 pt-1">
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -493,7 +493,7 @@ export function PostCard({
                 <div
                   key={comment.id}
                   className={`flex gap-2 text-[12.5px] ${
-                    comment.depth === 1 ? 'ml-4 sm:ml-6' : comment.depth >= 2 ? 'ml-7 sm:ml-10' : ''
+                    comment.depth === 1 ? 'ml-2.5 sm:ml-6' : comment.depth >= 2 ? 'ml-4 sm:ml-10' : ''
                   }`}
                 >
                   <button
@@ -527,7 +527,7 @@ export function PostCard({
                         Replying to @{comment.replyToAuthorName}
                       </p>
                     )}
-                    <p className="text-zinc-700 leading-relaxed text-[12.5px] whitespace-pre-line">{comment.body}</p>
+                    <p className="text-zinc-700 leading-relaxed text-[12.5px] whitespace-pre-line break-words">{comment.body}</p>
                     <button
                       type="button"
                       onClick={() => handleStartReply(comment)}

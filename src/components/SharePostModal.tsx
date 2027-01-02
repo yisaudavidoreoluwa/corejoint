@@ -65,7 +65,7 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/55 p-3 backdrop-blur-sm sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="Share post"
@@ -73,10 +73,10 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
     >
       <div
         data-testid="share-post-modal"
-        className="w-full max-w-lg overflow-hidden rounded-[28px] bg-white shadow-rupal-lg"
+        className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-2xl sm:rounded-[28px] bg-white shadow-rupal-lg"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 sm:px-6">
+        <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FDF2F4] text-[#B3001B]">
               <Share2 className="h-4 w-4" />
@@ -101,7 +101,7 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
         </div>
 
         {/* Rich Thumbnail Social Preview Card */}
-        <div className="px-5 pb-4 sm:px-6">
+        <div className="px-4 pb-4 sm:px-6">
           <div className="overflow-hidden rounded-2xl bg-[#F5F5F7] shadow-rupal-xs">
             {previewImage && !hasVideo ? (
               <div className="aspect-[16/9] w-full overflow-hidden bg-[#0B0B0B]">
@@ -140,10 +140,10 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
                   </>
                 )}
               </div>
-              <h3 className="mt-1.5 line-clamp-2 text-sm font-extrabold text-[#0B0B0B]">
+              <h3 className="mt-1.5 line-clamp-2 text-sm font-extrabold text-[#0B0B0B] break-words">
                 {post.title}
               </h3>
-              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#52525B]">
+              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#52525B] break-words">
                 {post.body}
               </p>
             </div>
@@ -151,8 +151,8 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
         </div>
 
         {/* Copy link bar */}
-        <div className="px-5 pb-4 sm:px-6">
-          <div className="flex items-center gap-2 rounded-2xl bg-[#F5F5F7] p-1.5 pl-4">
+        <div className="px-4 pb-4 sm:px-6">
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-[#F5F5F7] p-1.5 pl-3.5">
             <input
               type="text"
               readOnly
@@ -172,7 +172,7 @@ export function SharePostModal({ post, onClose }: SharePostModalProps) {
         </div>
 
         {/* Action buttons */}
-        <div className="flex flex-wrap items-center gap-2 px-5 pb-6 sm:px-6">
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-5 sm:px-6 sm:pb-6">
           {supportsNativeShare && (
             <button
               type="button"

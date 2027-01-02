@@ -469,7 +469,7 @@ export function ProfileView({
                     </span>
                   )}
                   {connState.status === 'incoming_pending' && connState.record && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => onRespondConnection(connState.record!.connectionId, 'accepted')}
@@ -572,7 +572,7 @@ export function ProfileView({
           </div>
 
           {/* Stats Strip */}
-          <div className="grid grid-cols-4 gap-2 sm:gap-4 mt-4 sm:mt-6">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4 mt-4 sm:mt-6">
             <div className="p-2.5 sm:p-4 rounded-2xl bg-[#F5F5F7] sm:bg-white sm:shadow-rupal-sm text-center">
               <p className="font-display font-extrabold text-lg sm:text-2xl text-[#0B0B0B] tabular-nums">
                 {memberPosts.length}
@@ -616,7 +616,7 @@ export function ProfileView({
 
           {/* Photo & Cover Controls */}
           <div className="grid sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-[#F5F5F7]">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <Avatar name={displayName || member.displayName} src={displayedAvatar} role={role} size="md" />
                 <div className="min-w-0">
@@ -670,7 +670,7 @@ export function ProfileView({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 p-1.5 bg-[#F5F5F7] rounded-2xl shadow-rupal-xs">
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2 p-1.5 bg-[#F5F5F7] rounded-2xl shadow-rupal-xs">
             {(['investor', 'founder', 'beginner'] as UserRole[]).map((r) => (
               <button
                 key={r}
@@ -772,7 +772,7 @@ export function ProfileView({
 
           {editError && <p role="alert" className="text-xs font-medium text-[#B3001B]">{editError}</p>}
 
-          <div className="flex items-center justify-end gap-3 pt-1">
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
             <button
               type="button"
               onClick={() => setEditing(false)}

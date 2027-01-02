@@ -62,7 +62,7 @@ export function PeopleView({
 
   return (
     <div className="space-y-3 sm:space-y-6">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
         <div className="flex items-center gap-1 p-1 sm:p-1.5 bg-white rounded-2xl shadow-rupal-sm overflow-x-auto no-scrollbar max-w-full">
           {ROLE_TABS.map((tab) => (
             <button
@@ -147,8 +147,8 @@ export function PeopleView({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
-                  <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                     <button
                       type="button"
                       onClick={() => onOpenProfile(member.userId)}
@@ -195,7 +195,7 @@ export function PeopleView({
                     <span className="text-xs text-zinc-400 whitespace-nowrap">Closed</span>
                   )}
                   {connState.status === 'incoming_pending' && connState.record && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => onRespondConnection(connState.record!.connectionId, 'accepted')}
@@ -227,7 +227,7 @@ export function PeopleView({
           aria-modal="true"
           aria-labelledby="connect-modal-title"
         >
-          <div className="bg-white w-full max-w-md rounded-2xl sm:rounded-3xl shadow-rupal-lg p-5 sm:p-7">
+          <div className="bg-white w-full max-w-md rounded-2xl sm:rounded-3xl shadow-rupal-lg p-4 sm:p-7 max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h3 id="connect-modal-title" className="font-display font-bold text-lg text-[#0B0B0B]">
                 Connect with {targetMember.displayName}

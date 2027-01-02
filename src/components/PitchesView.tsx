@@ -75,7 +75,7 @@ export function PitchesView({
           ))}
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setWatchlistOnly((prev) => !prev)}
@@ -101,20 +101,20 @@ export function PitchesView({
       </div>
 
       {/* Elevated KPI Strip */}
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-        <div className="bg-white rounded-2xl shadow-rupal-sm px-3 py-3 sm:p-5">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        <div className="bg-white rounded-2xl shadow-rupal-sm px-2.5 py-2.5 sm:p-5 min-w-0">
           <p className="text-[11px] sm:text-xs text-zinc-500 mb-0.5 sm:mb-1 truncate">Pitches</p>
           <p className="font-display font-extrabold text-xl sm:text-3xl text-[#0B0B0B] tabular-nums">
             {allPitchesCount}
           </p>
         </div>
-        <div className="bg-white rounded-2xl shadow-rupal-sm px-3 py-3 sm:p-5">
+        <div className="bg-white rounded-2xl shadow-rupal-sm px-2.5 py-2.5 sm:p-5 min-w-0">
           <p className="text-[11px] sm:text-xs text-zinc-500 mb-0.5 sm:mb-1 truncate">Watchlist</p>
           <p className="font-display font-extrabold text-xl sm:text-3xl text-[#B3001B] tabular-nums">
             {bookmarkedIds.length}
           </p>
         </div>
-        <div className="bg-white rounded-2xl shadow-rupal-sm px-3 py-3 sm:p-5">
+        <div className="bg-white rounded-2xl shadow-rupal-sm px-2.5 py-2.5 sm:p-5 min-w-0">
           <p className="text-[11px] sm:text-xs text-zinc-500 mb-0.5 sm:mb-1 truncate">Showing</p>
           <p className="font-display font-extrabold text-xl sm:text-3xl text-[#0B0B0B] tabular-nums">
             {pitches.length}

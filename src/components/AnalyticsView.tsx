@@ -80,7 +80,7 @@ export function AnalyticsView({
       </div>
 
       {/* Top KPI Cards — Borderless Elevated Grid */}
-      <section aria-label="Key metrics" className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+      <section aria-label="Key metrics" className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         <div className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-3.5 sm:p-6 space-y-1 sm:space-y-1.5">
           <div className="flex items-center justify-between text-xs text-zinc-500">
             <span>Total Posts</span>
@@ -159,8 +159,9 @@ export function AnalyticsView({
             </div>
           </div>
 
+          <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
           <div
-            className="grid grid-cols-7 gap-2 sm:gap-4 items-end h-48 pt-4"
+            className="grid grid-cols-7 gap-1 sm:gap-4 items-end h-48 pt-4 min-w-[260px]"
             role="img"
             aria-label="Bar chart showing daily engagement over the past seven days"
           >
@@ -177,7 +178,7 @@ export function AnalyticsView({
                   className="flex flex-col items-center justify-end h-full gap-2"
                   title={`${bucket.label}: ${bucket.posts} posts, ${bucket.comments} replies, ${bucket.likes} upvotes`}
                 >
-                  <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                  <span className="text-[10px] sm:text-[11px] font-mono text-zinc-500 tabular-nums">
                     {bucket.totalActivity}
                   </span>
                   <div className="w-full max-w-[44px] flex-1 flex items-end">
@@ -203,10 +204,11 @@ export function AnalyticsView({
                       )}
                     </div>
                   </div>
-                  <span className="text-[11px] font-medium text-zinc-600">{bucket.label}</span>
+                  <span className="text-[10px] sm:text-[11px] font-medium text-zinc-600">{bucket.label}</span>
                 </div>
               );
             })}
+          </div>
           </div>
         </section>
 
@@ -227,7 +229,7 @@ export function AnalyticsView({
               const isPitch = cat.category === 'pitch';
               return (
                 <div key={cat.category} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs">
                     <span className={`font-semibold ${isPitch ? 'text-[#B3001B]' : 'text-[#0B0B0B]'}`}>
                       {cat.label}
                     </span>
@@ -274,7 +276,7 @@ export function AnalyticsView({
               const barPct = role.members > 0 ? Math.max(8, Math.round((role.members / maxRoleMembers) * 100)) : 0;
               return (
                 <div key={role.role} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs">
                     <span className="font-semibold text-[#0B0B0B]">{role.label}s</span>
                     <span className="text-zinc-500 tabular-nums">
                       {role.members} ({role.sharePct}%) · {role.posts} posts · {role.likesReceived}↑
@@ -329,7 +331,7 @@ export function AnalyticsView({
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 min-[520px]:grid-cols-3 gap-2.5 sm:gap-4">
             {[
               { label: 'Posts Shared', value: summary.myPostsCount, accent: false },
               { label: 'Upvotes Earned', value: summary.myLikesReceived, accent: true },
@@ -338,7 +340,7 @@ export function AnalyticsView({
               { label: 'Sent Requests', value: summary.pendingOutgoing, accent: false },
               { label: 'Saved AI Takes', value: summary.aiOutputsCount, accent: false, sparkles: true },
             ].map((stat) => (
-              <div key={stat.label} className="p-4 rounded-2xl bg-white/8">
+              <div key={stat.label} className="p-3 sm:p-4 rounded-2xl bg-white/8 min-w-0">
                 <p
                   className={`font-display font-extrabold text-2xl tabular-nums inline-flex items-center gap-1.5 ${
                     stat.accent ? 'text-[#FF6B7F]' : 'text-white'
@@ -356,7 +358,7 @@ export function AnalyticsView({
 
       {/* Top Performing Posts */}
       <section className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-7 space-y-4 sm:space-y-5">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-display font-bold text-base text-[#0B0B0B]">
               Top Performing Posts
@@ -412,7 +414,7 @@ export function AnalyticsView({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-3 sm:gap-5 shrink-0">
                     <span className={`hidden sm:inline text-xs font-semibold ${post.category === 'pitch' ? 'text-[#B3001B]' : 'text-zinc-600'}`}>
                       {CATEGORY_LABELS[post.category]}
                     </span>

@@ -2,16 +2,13 @@ import { useState } from 'react';
 import {
   Check,
   Code2,
-  Globe2,
   Handshake,
   Lightbulb,
   Mail,
   ShieldCheck,
   TrendingUp,
-  X,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
-import { GlobalAuthGuide } from './GlobalAuthGuide';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ThemeToggle } from './ThemeToggle';
 import { GENERATED_ASSETS } from '../data/seedData';
@@ -112,7 +109,6 @@ export function AuthPage({
   const [selectedRole, setSelectedRole] = useState<UserRole>(initialRole);
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [showResetForm, setShowResetForm] = useState(false);
-  const [showGlobalGuide, setShowGlobalGuide] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -184,18 +180,20 @@ export function AuthPage({
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#F5F5F7] text-[#0B0B0B] flex flex-col justify-between p-3 sm:p-8">
+    <div className="min-h-[100dvh] w-full bg-[#F5F5F7] text-[#0B0B0B] flex flex-col justify-between p-3 sm:p-8">
       {/* Top Bar */}
       <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-2 py-1 sm:py-0">
-        <BrandMark showSubline />
-        <div className="flex items-center gap-2">
-          <PWAInstallButton variant="pill" label="Install" />
+        <div className="min-w-0">
+          <BrandMark size="sm" showSubline />
+        </div>
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <PWAInstallButton variant="header" label="Install" />
           <ThemeToggle theme={theme} onToggle={onToggleTheme} variant="icon" />
           {onOpenOnboarding && (
             <button
               type="button"
               onClick={onOpenOnboarding}
-              className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white shadow-rupal-xs text-xs font-semibold text-zinc-600 hover:text-[#0B0B0B] hover:shadow-rupal-sm transition-all cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white shadow-rupal-xs text-xs font-semibold text-zinc-600 hover:text-[#0B0B0B] hover:shadow-rupal-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>Intro tour</span>
             </button>
@@ -505,16 +503,6 @@ export function AuthPage({
                   )}
                 </form>
               )}
-
-              <button
-                type="button"
-                onClick={() => setShowGlobalGuide(true)}
-                data-testid="open-global-auth-guide-btn"
-                className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-4 rounded-2xl text-[11px] font-semibold text-zinc-600 hover:text-[#0B0B0B] transition-all cursor-pointer"
-              >
-                <Globe2 className="w-3.5 h-3.5 text-[#B3001B]" aria-hidden="true" />
-                <span>Global sign-in setup guide</span>
-              </button>
             </div>
 
             <div className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#F5F5F7] text-[11px] text-zinc-600 leading-relaxed">
@@ -530,41 +518,6 @@ export function AuthPage({
       <p className="w-full max-w-6xl mx-auto text-center text-[11px] text-zinc-500 pt-1">
         Core Joint · Built and developed by Rupal Technologies Limited
       </p>
-
-      {showGlobalGuide && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm sm:p-6"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Global authentication setup guide"
-          onClick={() => setShowGlobalGuide(false)}
-        >
-          <div
-            className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-5 shadow-rupal-lg sm:p-7"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-extrabold text-[#0B0B0B]">
-                  Global Authentication Setup
-                </h2>
-                <p className="text-xs text-[#71717A]">
-                  Enable seamless Google & Email sign-in across every domain worldwide.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowGlobalGuide(false)}
-                aria-label="Close setup guide"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F5F5F7] text-[#52525B] hover:text-[#0B0B0B]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <GlobalAuthGuide compact />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -68,7 +68,7 @@ export function NotificationBell({
       {open && (
         <div
           data-testid="notification-dropdown"
-          className="fixed left-3 right-3 top-16 z-50 overflow-hidden rounded-3xl bg-white shadow-rupal-lg sm:absolute sm:left-auto sm:right-0 sm:top-12 sm:w-96"
+          className="fixed left-3 right-3 top-16 z-50 overflow-hidden rounded-3xl bg-white shadow-rupal-lg max-w-[calc(100vw-1.5rem)] sm:absolute sm:left-auto sm:right-0 sm:top-12 sm:w-96"
         >
           <div className="flex items-center justify-between px-5 py-4">
             <div>
@@ -103,7 +103,7 @@ export function NotificationBell({
             </div>
           </div>
 
-          <div className="max-h-[65vh] overflow-y-auto px-3 pb-3 sm:max-h-[420px]">
+          <div className="max-h-[calc(100dvh-5.5rem)] overflow-y-auto px-3 pb-3 sm:max-h-[420px]">
             {notifications.length === 0 ? (
               <div className="rounded-2xl bg-[#F5F5F7] px-4 py-8 text-center">
                 <p className="text-sm font-bold text-[#0B0B0B]">No updates yet</p>

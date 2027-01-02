@@ -7,7 +7,6 @@ import {
   BarChart3,
   Eye,
   EyeOff,
-  Globe2,
   Lock,
   Plus,
   RefreshCw,
@@ -17,7 +16,6 @@ import {
   Users,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
-import { GlobalAuthGuide } from './GlobalAuthGuide';
 import {
   formatRelativeTime,
   ROLE_LABELS,
@@ -64,7 +62,7 @@ interface AdminViewProps {
   analyticsPanel?: React.ReactNode;
 }
 
-type AdminTab = 'overview' | 'analytics' | 'users' | 'posts' | 'ecosystem' | 'revenue' | 'auth' | 'security';
+type AdminTab = 'overview' | 'analytics' | 'users' | 'posts' | 'ecosystem' | 'revenue' | 'security';
 
 export function AdminView({
   isAdmin,
@@ -239,16 +237,16 @@ export function AdminView({
   return (
     <div className="space-y-5">
       {/* Admin Header */}
-      <section className="bg-[#0B0B0B] text-white rounded-3xl shadow-rupal-lg p-5 sm:p-7 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
+      <section className="bg-[#0B0B0B] text-white rounded-3xl shadow-rupal-lg p-4 sm:p-7 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1 min-w-0">
           <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300">
-            <Shield className="w-3.5 h-3.5 text-[#B3001B]" aria-hidden="true" />
-            Rupal Technologies Limited · Admin Control Console
+            <Shield className="w-3.5 h-3.5 text-[#B3001B] shrink-0" aria-hidden="true" />
+            <span>Rupal Technologies Limited · Admin Control Console</span>
           </p>
-          <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight">
+          <h1 className="font-display font-extrabold text-xl sm:text-3xl tracking-tight">
             Core Joint Operations
           </h1>
-          <p className="text-xs text-zinc-400">Signed in as {adminEmail}</p>
+          <p className="text-xs text-zinc-400 break-all">Signed in as {adminEmail}</p>
         </div>
         <button
           type="button"
@@ -278,7 +276,6 @@ export function AdminView({
           ['posts', `Posts (${posts.length})`],
           ['ecosystem', '5k Sunset'],
           ['revenue', `Revenue (${partnerInquiries.length})`],
-          ['auth', 'Global Auth'],
           ['security', 'Audit & Security'],
         ] as Array<[AdminTab, string]>).map(([id, label]) => (
           <button
@@ -303,8 +300,8 @@ export function AdminView({
       {/* Dashboard Overview */}
       {tab === 'overview' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-rupal-sm space-y-1">
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-rupal-sm space-y-1 min-w-0">
               <p className="text-[11px] font-semibold text-zinc-500">Real Members</p>
               <p className="font-display font-extrabold text-2xl sm:text-3xl text-[#0B0B0B] tabular-nums">
                 {ecosystem.realUsersCount}
@@ -444,11 +441,11 @@ export function AdminView({
                   style={{ width: `${Math.max(2, ecosystem.progressPct)}%` }}
                 />
               </div>
-              <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
+              <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-mono text-zinc-400">
                 <span>0% Launch</span>
-                <span>20% Taper</span>
+                <span className="hidden min-[380px]:inline">20% Taper</span>
                 <span>50% Halfway</span>
-                <span>80% Final</span>
+                <span className="hidden min-[380px]:inline">80% Final</span>
                 <span>100% Organic</span>
               </div>
             </div>
@@ -458,105 +455,81 @@ export function AdminView({
             </p>
           </div>
 
-          {/* Live Activity Pulse + Global Auth Status */}
-          <div className="grid md:grid-cols-3 gap-4">
-            <div className="md:col-span-2 bg-white rounded-3xl shadow-rupal-sm p-5 sm:p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display font-bold text-base text-[#0B0B0B] inline-flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-[#B3001B]" aria-hidden="true" />
-                  <span>Live Activity Pulse</span>
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setTab('posts')}
-                  className="text-xs font-semibold text-[#B3001B] hover:underline cursor-pointer"
-                >
-                  All posts
-                </button>
-              </div>
-              {posts.length === 0 ? (
-                <p className="text-xs text-zinc-500">Waiting for community posts.</p>
-              ) : (
-                <div className="space-y-2">
-                  {posts.slice(0, 4).map((p) => (
-                    <button
-                      key={`pulse_${p.postId}`}
-                      type="button"
-                      onClick={() => onOpenPostDetail(p)}
-                      className="w-full flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#F5F5F7] hover:shadow-rupal-xs transition-all text-left cursor-pointer group"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold text-[#0B0B0B] truncate group-hover:text-[#B3001B]">
-                          {p.title}
-                        </p>
-                        <p className="text-[11px] text-zinc-500 truncate">
-                          {p.authorName} · {p.source === 'web' ? p.sourceName || 'Web' : 'Core Joint'} · {formatRelativeTime(p.createdAtMs)}
-                        </p>
-                      </div>
-                      <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400 group-hover:text-[#B3001B] shrink-0" aria-hidden="true" />
-                    </button>
-                  ))}
-                </div>
-              )}
-              {auditLogs.length > 0 && (
-                <div className="pt-2 space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
-                    Latest Admin Actions
-                  </p>
-                  {auditLogs.slice(0, 3).map((log) => (
-                    <div key={`p_log_${log.logId}`} className="flex items-center justify-between gap-2 text-xs text-zinc-600">
-                      <span className="truncate font-medium">{log.summary}</span>
-                      <span className="text-[11px] text-zinc-400 shrink-0 tabular-nums">{formatRelativeTime(log.createdAtMs)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="bg-[#0B0B0B] text-white rounded-3xl shadow-rupal-dark p-5 sm:p-6 flex flex-col justify-between gap-4">
-              <div className="space-y-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-[#B3001B] flex items-center justify-center shadow-rupal-crimson">
-                  <Globe2 className="w-5 h-5 text-white" aria-hidden="true" />
-                </div>
-                <h2 className="font-display font-bold text-base text-white">
-                  Global Auth Setup
-                </h2>
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  Guest access is disabled. Follow the 5-step checklist to authorize production domains, Google OAuth consent, and email templates worldwide.
-                </p>
-              </div>
+          {/* Live Activity Pulse */}
+          <div className="bg-white rounded-3xl shadow-rupal-sm p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display font-bold text-base text-[#0B0B0B] inline-flex items-center gap-2">
+                <Activity className="w-4 h-4 text-[#B3001B]" aria-hidden="true" />
+                <span>Live Activity Pulse</span>
+              </h2>
               <button
                 type="button"
-                onClick={() => setTab('auth')}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-[#0B0B0B] text-xs font-bold hover:bg-[#B3001B] hover:text-white transition-all cursor-pointer"
+                onClick={() => setTab('posts')}
+                className="text-xs font-semibold text-[#B3001B] hover:underline cursor-pointer shrink-0"
               >
-                <span>Open Global Auth Guide</span>
-                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                All posts
               </button>
             </div>
+            {posts.length === 0 ? (
+              <p className="text-xs text-zinc-500">Waiting for community posts.</p>
+            ) : (
+              <div className="space-y-2">
+                {posts.slice(0, 4).map((p) => (
+                  <button
+                    key={`pulse_${p.postId}`}
+                    type="button"
+                    onClick={() => onOpenPostDetail(p)}
+                    className="w-full flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#F5F5F7] hover:shadow-rupal-xs transition-all text-left cursor-pointer group"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-[#0B0B0B] truncate group-hover:text-[#B3001B]">
+                        {p.title}
+                      </p>
+                      <p className="text-[11px] text-zinc-500 truncate">
+                        {p.authorName} · {p.source === 'web' ? p.sourceName || 'Web' : 'Core Joint'} · {formatRelativeTime(p.createdAtMs)}
+                      </p>
+                    </div>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400 group-hover:text-[#B3001B] shrink-0" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            )}
+            {auditLogs.length > 0 && (
+              <div className="pt-2 space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
+                  Latest Admin Actions
+                </p>
+                {auditLogs.slice(0, 3).map((log) => (
+                  <div key={`p_log_${log.logId}`} className="flex items-center justify-between gap-2 text-xs text-zinc-600">
+                    <span className="truncate font-medium min-w-0">{log.summary}</span>
+                    <span className="text-[11px] text-zinc-400 shrink-0 tabular-nums">{formatRelativeTime(log.createdAtMs)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Quick Actions */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-4 gap-3">
             {([
               ['users', 'Manage Users', `${members.length} profiles`],
               ['posts', 'Moderate Posts', `${posts.length} threads`],
               ['revenue', 'Partner & Revenue', `${partnerInquiries.length} inquiries`],
-              ['auth', 'Global Auth', '5-step rollout'],
+              ['security', 'Audit & Security', `${auditLogs.length} actions`],
             ] as Array<[AdminTab, string, string]>).map(([target, label, sub]) => (
               <button
                 key={target}
                 type="button"
                 onClick={() => setTab(target)}
-                className="bg-white rounded-2xl shadow-rupal-sm hover:shadow-rupal-md transition-all p-4 text-left space-y-1 cursor-pointer group"
+                className="bg-white rounded-2xl shadow-rupal-sm hover:shadow-rupal-md transition-all p-4 text-left space-y-1 cursor-pointer group min-w-0"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-display font-bold text-xs text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display font-bold text-xs text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors truncate">
                     {label}
                   </span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400 group-hover:text-[#B3001B]" aria-hidden="true" />
+                  <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400 group-hover:text-[#B3001B] shrink-0" aria-hidden="true" />
                 </div>
-                <p className="text-[11px] text-zinc-500">{sub}</p>
+                <p className="text-[11px] text-zinc-500 truncate">{sub}</p>
               </button>
             ))}
           </div>
@@ -727,7 +700,7 @@ export function AdminView({
                     </p>
                   </button>
                   {isCloud && (
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => onUpdatePostFlags(p.postId, { isFeatured: !p.isFeatured })}
@@ -964,7 +937,7 @@ export function AdminView({
                       <p className="text-sm font-bold text-[#0B0B0B]">
                         {inq.contactName} {inq.companyName ? `· ${inq.companyName}` : ''}
                       </p>
-                      <p className="text-xs text-zinc-500">
+                      <p className="text-xs text-zinc-500 break-words">
                         {inq.contactEmail} · {inq.plan.replace('_', ' ')} · {formatRelativeTime(inq.createdAtMs)}
                       </p>
                     </div>
@@ -979,7 +952,7 @@ export function AdminView({
                       <option value="archived">Archived</option>
                     </select>
                   </div>
-                  <p className="text-xs text-zinc-700 leading-relaxed">{inq.message}</p>
+                  <p className="text-xs text-zinc-700 leading-relaxed break-words">{inq.message}</p>
                 </div>
               ))
             )}
@@ -987,17 +960,10 @@ export function AdminView({
         </div>
       )}
 
-      {/* Global Authentication Guide */}
-      {tab === 'auth' && (
-        <section className="bg-white rounded-3xl shadow-rupal-sm p-5 sm:p-7">
-          <GlobalAuthGuide />
-        </section>
-      )}
-
       {/* Audit & Security */}
       {tab === 'security' && (
         <div className="space-y-4">
-          <section className="bg-white rounded-3xl shadow-rupal-sm p-5 sm:p-6 space-y-3">
+          <section className="bg-white rounded-3xl shadow-rupal-sm p-4 sm:p-6 space-y-3">
             <h2 className="font-display font-bold text-base text-[#0B0B0B]">Core Joint Security Posture</h2>
             <ul className="space-y-2 text-xs text-zinc-700">
               <li>• Admin actions enforced both in UI and server-side database rules for verified admin email.</li>
@@ -1008,7 +974,7 @@ export function AdminView({
             </ul>
           </section>
 
-          <section className="bg-white rounded-3xl shadow-rupal-sm p-5 sm:p-6 space-y-3">
+          <section className="bg-white rounded-3xl shadow-rupal-sm p-4 sm:p-6 space-y-3">
             <h2 className="font-display font-bold text-base text-[#0B0B0B]">Recent Admin Audit Log</h2>
             {auditLogs.length === 0 ? (
               <p className="text-xs text-zinc-500">No admin actions logged yet.</p>
@@ -1016,11 +982,11 @@ export function AdminView({
               <div className="space-y-2">
                 {auditLogs.map((log) => (
                   <div key={log.logId} className="p-3 rounded-2xl bg-[#F5F5F7] text-xs space-y-0.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-[#0B0B0B]">{log.action}</span>
-                      <span className="text-zinc-500 tabular-nums">{formatRelativeTime(log.createdAtMs)}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#0B0B0B] break-words">{log.action}</span>
+                      <span className="text-zinc-500 tabular-nums shrink-0">{formatRelativeTime(log.createdAtMs)}</span>
                     </div>
-                    <p className="text-zinc-700">{log.summary}</p>
+                    <p className="text-zinc-700 break-words">{log.summary}</p>
                   </div>
                 ))}
               </div>

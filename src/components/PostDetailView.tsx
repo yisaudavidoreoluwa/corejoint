@@ -383,7 +383,7 @@ export function PostDetailView({
         </div>
 
         {post.title.trim() && (
-          <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight leading-tight text-[#0B0B0B]">
+          <h1 className="font-display font-extrabold text-xl sm:text-3xl tracking-tight leading-tight text-[#0B0B0B] break-words">
             {post.title}
           </h1>
         )}
@@ -442,7 +442,7 @@ export function PostDetailView({
 
         {/* Pitch Metrics */}
         {post.category === 'pitch' && (post.stage || post.fundingTarget || post.traction) && (
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2.5 sm:gap-4">
             <div className="p-3.5 rounded-2xl bg-[#F5F5F7]">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Stage</p>
               <p className="font-display font-bold text-sm sm:text-base text-[#0B0B0B] mt-0.5">
@@ -520,8 +520,8 @@ export function PostDetailView({
 
         {/* Attached Document / Pitch Deck Card */}
         {post.hasAttachment && post.attachmentName && (
-          <div className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-[#F5F5F7] shadow-rupal-xs">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-[#F5F5F7] shadow-rupal-xs">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               <span className="w-10 h-10 rounded-xl bg-white shadow-rupal-xs flex items-center justify-center shrink-0">
                 <FileText className="w-5 h-5 text-[#B3001B]" aria-hidden="true" />
               </span>
@@ -558,12 +558,12 @@ export function PostDetailView({
 
         {/* Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => onToggleLike(post)}
               aria-pressed={isLiked}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 isLiked ? 'bg-[#B3001B] text-white shadow-rupal-crimson' : 'bg-[#F5F5F7] text-[#0B0B0B]'
               }`}
             >
@@ -574,7 +574,7 @@ export function PostDetailView({
               type="button"
               onClick={() => onToggleBack(post)}
               aria-pressed={isBacked}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 isBacked ? 'bg-[#0B0B0B] text-white shadow-rupal-sm' : 'bg-[#F5F5F7] text-[#0B0B0B]'
               }`}
             >
@@ -585,7 +585,7 @@ export function PostDetailView({
               type="button"
               onClick={() => onToggleCollab(post)}
               aria-pressed={isCollabing}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 isCollabing ? 'bg-[#B3001B] text-white shadow-rupal-crimson' : 'bg-[#F5F5F7] text-[#0B0B0B]'
               }`}
             >
@@ -595,7 +595,7 @@ export function PostDetailView({
             <button
               type="button"
               onClick={() => onRoastPitch(post)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FDF2F4] text-xs font-semibold text-[#B3001B] hover:bg-[#B3001B] hover:text-white transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-[#FDF2F4] text-xs font-semibold text-[#B3001B] hover:bg-[#B3001B] hover:text-white transition-all cursor-pointer"
             >
               <Flame className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{post.category === 'pitch' ? 'AI Roast' : 'AI Take'}</span>
@@ -605,7 +605,7 @@ export function PostDetailView({
             type="button"
             onClick={() => onToggleBookmark(post.postId)}
             aria-pressed={isBookmarked}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
               isBookmarked ? 'bg-[#0B0B0B] text-white shadow-rupal-sm' : 'bg-[#F5F5F7] text-zinc-700'
             }`}
           >
@@ -658,10 +658,11 @@ export function PostDetailView({
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex items-center gap-1.5 px-5 py-3 rounded-2xl bg-[#0B0B0B] text-white text-xs font-semibold shadow-rupal-sm hover:bg-[#B3001B] transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+                aria-label="Send reply"
+                className="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-2xl bg-[#0B0B0B] text-white text-xs font-semibold shadow-rupal-sm hover:bg-[#B3001B] transition-colors shrink-0 cursor-pointer disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{submitting ? '...' : 'Reply'}</span>
+                <span className="hidden min-[380px]:inline">{submitting ? '...' : 'Reply'}</span>
               </button>
             </div>
             {commentError && <p role="alert" className="text-xs text-[#B3001B]">{commentError}</p>}
@@ -688,8 +689,8 @@ export function PostDetailView({
               {unifiedComments.map((comment) => (
                 <div
                   key={comment.id}
-                  className={`flex gap-3 p-4 rounded-2xl bg-[#F5F5F7] ${
-                    comment.depth === 1 ? 'ml-4 sm:ml-8' : comment.depth >= 2 ? 'ml-8 sm:ml-14' : ''
+                  className={`flex gap-2.5 sm:gap-3 p-3 sm:p-4 rounded-2xl bg-[#F5F5F7] ${
+                    comment.depth === 1 ? 'ml-2.5 sm:ml-8' : comment.depth >= 2 ? 'ml-5 sm:ml-14' : ''
                   }`}
                 >
                   <button
@@ -727,7 +728,7 @@ export function PostDetailView({
                         Replying to @{comment.replyToAuthorName}
                       </p>
                     )}
-                    <p className="text-sm text-zinc-800 leading-relaxed whitespace-pre-line">{comment.body}</p>
+                    <p className="text-sm text-zinc-800 leading-relaxed whitespace-pre-line break-words">{comment.body}</p>
                     <button
                       type="button"
                       onClick={() => handleStartReply(comment)}

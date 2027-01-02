@@ -202,16 +202,16 @@ export function ConnectionsView({
                 const otherName = conn.fromUserId === profile.userId ? conn.toName : conn.fromName;
                 const otherRole = conn.fromUserId === profile.userId ? conn.toRole : conn.fromRole;
                 return (
-                  <div key={conn.connectionId} className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-5 flex items-center justify-between gap-4">
+                  <div key={conn.connectionId} className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
                     <button
                       type="button"
                       onClick={() => onOpenProfile?.(otherId)}
-                      className={`flex items-center gap-3 min-w-0 text-left ${onOpenProfile ? 'cursor-pointer group' : ''}`}
+                      className={`flex items-center gap-3 min-w-0 flex-1 text-left ${onOpenProfile ? 'cursor-pointer group' : ''}`}
                     >
                       <Avatar name={otherName} role={otherRole} size="md" />
-                      <div>
-                        <p className="font-display font-bold text-sm text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors">{otherName}</p>
-                        <p className="text-xs text-zinc-500">{ROLE_LABELS[otherRole]} · Connected</p>
+                      <div className="min-w-0">
+                        <p className="font-display font-bold text-sm text-[#0B0B0B] truncate group-hover:text-[#B3001B] transition-colors">{otherName}</p>
+                        <p className="text-xs text-zinc-500 truncate">{ROLE_LABELS[otherRole]} · Connected</p>
                       </div>
                     </button>
                     <div className="flex items-center gap-2 shrink-0">
@@ -246,16 +246,16 @@ export function ConnectionsView({
             </h2>
             <div className="space-y-3">
               {outgoing.map((conn) => (
-                <div key={conn.connectionId} className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 flex items-center justify-between gap-4">
+                <div key={conn.connectionId} className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
                   <button
                     type="button"
                     onClick={() => onOpenProfile?.(conn.toUserId)}
-                    className={`flex items-center gap-3 text-left ${onOpenProfile ? 'cursor-pointer group' : ''}`}
+                    className={`flex items-center gap-3 min-w-0 flex-1 text-left ${onOpenProfile ? 'cursor-pointer group' : ''}`}
                   >
                     <Avatar name={conn.toName} role={conn.toRole} size="sm" />
-                    <div>
-                      <p className="text-sm font-semibold text-[#0B0B0B] group-hover:text-[#B3001B] transition-colors">{conn.toName}</p>
-                      <p className="text-xs text-zinc-500">{ROLE_LABELS[conn.toRole]} · Pending</p>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#0B0B0B] truncate group-hover:text-[#B3001B] transition-colors">{conn.toName}</p>
+                      <p className="text-xs text-zinc-500 truncate">{ROLE_LABELS[conn.toRole]} · Pending</p>
                     </div>
                   </button>
                   <button
@@ -276,7 +276,7 @@ export function ConnectionsView({
             <h2 className="font-display font-bold text-lg text-[#0B0B0B]">
               Discover People <span className="text-sm font-normal text-zinc-500 tabular-nums">({filteredDiscoverMembers.length})</span>
             </h2>
-            <div className="flex items-center gap-1 p-1 bg-white rounded-2xl shadow-rupal-xs overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-1 p-1 bg-white rounded-2xl shadow-rupal-xs max-w-full overflow-x-auto no-scrollbar">
               {([
                 ['all', 'Everyone'],
                 ['founder', 'Founders'],
@@ -344,8 +344,8 @@ export function ConnectionsView({
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         {onOpenProfile && (
                           <button
                             type="button"
@@ -412,10 +412,10 @@ export function ConnectionsView({
           ) : (
             <div className="space-y-3">
               {bookmarkedPosts.map((post) => (
-                <div key={post.postId} className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-5 flex items-center justify-between gap-4">
-                  <div className="min-w-0">
+                <div key={post.postId} className="bg-white rounded-2xl sm:rounded-3xl shadow-rupal-sm p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+                  <div className="min-w-0 flex-1">
                     <p className="text-sm font-display font-bold text-[#0B0B0B] truncate">{post.title}</p>
-                    <p className="text-xs text-zinc-500">
+                    <p className="text-xs text-zinc-500 truncate">
                       {post.authorName} · {ROLE_LABELS[post.authorRole]}
                       {post.fundingTarget ? ` · ${post.fundingTarget}` : ''}
                     </p>
@@ -473,7 +473,7 @@ export function ConnectionsView({
           ))}
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label htmlFor="prof-name" className="block text-xs font-semibold text-[#0B0B0B] mb-1">
               Name
@@ -526,7 +526,7 @@ export function ConnectionsView({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label htmlFor="prof-focus" className="block text-xs font-semibold text-[#0B0B0B] mb-1">
               Focus Area

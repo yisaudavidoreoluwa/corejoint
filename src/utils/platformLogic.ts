@@ -900,6 +900,19 @@ export function validatePartnerInquiry(input: {
 }
 
 export function buildPostShareUrl(postId: string): string {
+  const configuredOrigin =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_APP_URL
+      ? String(import.meta.env.VITE_APP_URL).trim()
+      : '';
+  if (configuredOrigin) {
+    try {
+      const url = new URL(configuredOrigin);
+      url.searchParams.set('post', postId);
+      return url.toString();
+    } catch {
+      // Fall back to window location
+    }
+  }
   if (typeof window === 'undefined') return `?post=${encodeURIComponent(postId)}`;
   const url = new URL(window.location.href);
   url.searchParams.set('post', postId);

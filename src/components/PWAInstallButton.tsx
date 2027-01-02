@@ -103,7 +103,7 @@ export function PWAInstallButton({
             onClick={() => setShowGuide(false)}
           >
             <div
-              className="w-full max-w-md rounded-3xl bg-white p-6 shadow-rupal-lg text-[#0B0B0B]"
+              className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-6 shadow-rupal-lg text-[#0B0B0B]"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-3">

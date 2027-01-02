@@ -68,10 +68,12 @@ function loadFirebaseConfig(): FirebaseClientConfig {
   const loaded = Object.values(localModules)[0];
   const candidate = loaded?.default ?? loaded;
   if (candidate?.apiKey && candidate?.projectId && candidate?.appId && candidate?.authDomain) {
-    return candidate;
+    return envAuthDomain ? { ...candidate, authDomain: envAuthDomain } : candidate;
   }
 
-  return DEFAULT_FIREBASE_CONFIG;
+  return envAuthDomain
+    ? { ...DEFAULT_FIREBASE_CONFIG, authDomain: envAuthDomain }
+    : DEFAULT_FIREBASE_CONFIG;
 }
 
 const resolvedConfig = loadFirebaseConfig();

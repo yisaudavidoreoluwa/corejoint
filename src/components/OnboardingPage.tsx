@@ -124,7 +124,7 @@ export function OnboardingPage({
   });
 
   return (
-    <div className="min-h-screen w-full bg-[#F5F5F7] text-[#0B0B0B] flex flex-col justify-between p-3 sm:p-8">
+    <div className="min-h-[100dvh] w-full bg-[#F5F5F7] text-[#0B0B0B] flex flex-col justify-between p-3 sm:p-8">
       {/* Header */}
       <header className="w-full max-w-6xl mx-auto flex items-center justify-between gap-2 py-1 sm:py-0">
         <div className="min-w-0">
@@ -365,16 +365,16 @@ export function OnboardingPage({
                   </p>
                 </div>
 
-                <div className="p-5 rounded-2xl bg-[#F5F5F7] space-y-3">
-                  <div className="flex items-center justify-between gap-3">
+                <div className="p-4 sm:p-5 rounded-2xl bg-[#F5F5F7] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs text-zinc-500">Joining as</span>
                     <span className="font-display font-bold text-sm text-[#0B0B0B]">
                       {selectedPersona.title}
                     </span>
                   </div>
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
                     <span className="text-xs text-zinc-500 shrink-0">Focus tracks</span>
-                    <span className="text-xs font-semibold text-[#B3001B] text-right">
+                    <span className="text-xs font-semibold text-[#B3001B] sm:text-right break-words">
                       {(selectedInterests.length > 0 ? selectedInterests : ['Joint Ventures']).join(' · ')}
                     </span>
                   </div>
@@ -412,7 +412,8 @@ export function OnboardingPage({
                   onClick={() => onFinishToAuth(buildPrefs())}
                   className="text-xs font-semibold text-zinc-600 hover:text-[#B3001B] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <span className="sm:hidden">Have an account? Sign in</span>
+                  <span className="min-[390px]:hidden">Sign in</span>
+                  <span className="hidden min-[390px]:inline sm:hidden">Have an account? Sign in</span>
                   <span className="hidden sm:inline">Already have an account? Sign in</span>
                 </button>
               )}

@@ -142,7 +142,7 @@ export function MonetizationView({
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <section className="bg-[#0B0B0B] text-white rounded-3xl shadow-rupal-lg p-6 sm:p-10 space-y-3">
+      <section className="bg-[#0B0B0B] text-white rounded-3xl shadow-rupal-lg p-4 sm:p-10 space-y-3">
         <div className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-300">
           <ShieldCheck className="w-4 h-4 text-[#B3001B]" aria-hidden="true" />
           <span>Rupal Technologies Limited · Sustainable Revenue Model</span>
@@ -162,7 +162,7 @@ export function MonetizationView({
           return (
             <div
               key={tier.id}
-              className={`rounded-3xl p-6 flex flex-col justify-between gap-5 transition-all ${
+              className={`rounded-3xl p-4 sm:p-6 flex flex-col justify-between gap-5 transition-all ${
                 tier.accent
                   ? 'bg-[#0B0B0B] text-white shadow-rupal-lg'
                   : 'bg-white text-[#0B0B0B] shadow-rupal-sm hover:shadow-rupal-md'
@@ -232,7 +232,7 @@ export function MonetizationView({
       {/* Inquiry Form */}
       <section
         id="partner-inquiry-form"
-        className="bg-white rounded-3xl shadow-rupal-md p-5 sm:p-8 space-y-5"
+        className="bg-white rounded-3xl shadow-rupal-md p-4 sm:p-8 space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

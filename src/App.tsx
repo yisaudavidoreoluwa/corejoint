@@ -463,6 +463,7 @@ export default function App() {
   const [roastTarget, setRoastTarget] = useState<FeedPost | null>(null);
   const [shareTarget, setShareTarget] = useState<FeedPost | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     if (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')) {
       return 'dark';
@@ -2171,7 +2172,7 @@ export default function App() {
   // Auth initialization splash screen (zero guest access flash)
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F5F5F7] text-[#0B0B0B] flex flex-col items-center justify-center gap-4 px-6">
+      <div className="min-h-[100dvh] bg-[#F5F5F7] text-[#0B0B0B] flex flex-col items-center justify-center gap-4 px-6">
         <BrandMark size="md" />
         <div className="w-8 h-8 rounded-full border-2 border-[#B3001B]/25 border-t-[#B3001B] animate-spin" aria-hidden="true" />
         <p className="text-xs font-medium text-zinc-500">Loading Core Joint...</p>
@@ -2215,9 +2216,9 @@ export default function App() {
 
   // Main Elevated Borderless Web & Mobile App Shell
   return (
-    <div className="min-h-screen bg-[#F5F5F7] text-[#0B0B0B] flex flex-col lg:flex-row">
+    <div className="min-h-[100dvh] bg-[#F5F5F7] text-[#0B0B0B] flex flex-col lg:flex-row">
       {/* Desktop Floating Obsidian Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#0B0B0B] text-white sticky top-4 h-[calc(100vh-2rem)] my-4 ml-4 rounded-3xl shadow-rupal-dark justify-between p-4 overflow-y-auto no-scrollbar">
+      <aside className="hidden lg:flex lg:flex-col lg:w-56 xl:w-64 lg:shrink-0 bg-[#0B0B0B] text-white sticky top-4 h-[calc(100dvh-2rem)] my-4 ml-3 xl:ml-4 rounded-3xl shadow-rupal-dark justify-between p-3.5 xl:p-4 overflow-y-auto no-scrollbar">
         <div>
           <div className="h-14 px-2 flex items-center">
             <button
@@ -2335,77 +2336,125 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Elevated Top Header — edge-to-edge on mobile */}
-        <header className="sticky top-0 lg:top-4 z-30 h-14 lg:h-16 bg-white/95 backdrop-blur lg:mx-8 px-3 sm:px-6 lg:rounded-2xl shadow-rupal-sm flex items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setActiveView('feed')}
-              className="lg:hidden cursor-pointer"
-              aria-label="Go to Core Joint Feed"
-            >
-              <BrandMark size="sm" />
-            </button>
-            <h1 className="hidden lg:block font-display font-bold text-lg tracking-tight text-[#0B0B0B] whitespace-nowrap">
-              {VIEW_TITLES[activeView]}
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            <div className="relative hidden sm:block w-56 md:w-72">
-              <Search
-                className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search posts, pitches, people..."
-                aria-label="Search Core Joint"
-                className="w-full pl-10 pr-8 py-2 text-sm bg-[#F5F5F7] rounded-xl text-[#0B0B0B] placeholder:text-zinc-400 focus:bg-white focus:shadow-rupal-xs outline-none transition-all"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-[#0B0B0B] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+        <header className="sticky top-0 lg:top-4 z-30 bg-white/95 backdrop-blur lg:mx-5 xl:mx-8 lg:rounded-2xl shadow-rupal-sm">
+          <div className="h-14 lg:h-16 px-3 sm:px-5 xl:px-6 flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setActiveView('feed')}
+                className="lg:hidden cursor-pointer shrink-0"
+                aria-label="Go to Core Joint Feed"
+              >
+                <BrandMark size="sm" />
+              </button>
+              <h1 className="hidden lg:block font-display font-bold text-base xl:text-lg tracking-tight text-[#0B0B0B] truncate">
+                {VIEW_TITLES[activeView]}
+              </h1>
             </div>
 
-            <NotificationBell
-              notifications={notifications}
-              onSelectNotification={handleSelectNotification}
-              onMarkAllRead={handleMarkAllNotificationsRead}
-            />
+            <div className="flex items-center gap-1.5 sm:gap-2.5 xl:gap-3 shrink-0">
+              <div className="relative hidden sm:block w-44 md:w-60 xl:w-72">
+                <Search
+                  className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search posts, pitches, people..."
+                  aria-label="Search Core Joint"
+                  className="w-full pl-10 pr-8 py-2 text-sm bg-[#F5F5F7] rounded-xl text-[#0B0B0B] placeholder:text-zinc-400 focus:bg-white focus:shadow-rupal-xs outline-none transition-all"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-[#0B0B0B] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
 
-            <button
-              type="button"
-              onClick={() => handleOpenComposer(activeView === 'pitches' ? 'pitch' : 'build_log')}
-              aria-label="Create new post"
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold bg-[#B3001B] text-white rounded-xl shadow-rupal-crimson hover:bg-[#900016] transition-all whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">New Post</span>
-              <span className="sm:hidden">Post</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setMobileSearchOpen((prev) => !prev)}
+                aria-label={mobileSearchOpen ? 'Hide search' : 'Search Core Joint'}
+                aria-expanded={mobileSearchOpen}
+                className={`sm:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-full shadow-rupal-xs cursor-pointer transition-colors ${
+                  mobileSearchOpen || searchQuery
+                    ? 'bg-[#0B0B0B] text-white'
+                    : 'bg-[#F5F5F7] text-[#0B0B0B]'
+                }`}
+              >
+                <Search className="w-4 h-4" aria-hidden="true" />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open menu"
-              className="lg:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5F5F7] text-[#0B0B0B] shadow-rupal-xs cursor-pointer"
-            >
-              <Menu className="w-4 h-4" aria-hidden="true" />
-            </button>
+              <NotificationBell
+                notifications={notifications}
+                onSelectNotification={handleSelectNotification}
+                onMarkAllRead={handleMarkAllNotificationsRead}
+              />
+
+              <button
+                type="button"
+                onClick={() => handleOpenComposer(activeView === 'pitches' ? 'pitch' : 'build_log')}
+                aria-label="Create new post"
+                className="inline-flex items-center gap-1.5 px-2.5 min-[360px]:px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold bg-[#B3001B] text-white rounded-xl shadow-rupal-crimson hover:bg-[#900016] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">New Post</span>
+                <span className="hidden min-[360px]:inline sm:hidden">Post</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Open menu"
+                className="lg:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5F5F7] text-[#0B0B0B] shadow-rupal-xs cursor-pointer"
+              >
+                <Menu className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
+
+          {/* Expandable Mobile Search Bar */}
+          {mobileSearchOpen && (
+            <div className="sm:hidden px-3 pb-3">
+              <div className="relative">
+                <Search
+                  className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  autoFocus
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search posts, pitches, people..."
+                  aria-label="Search Core Joint"
+                  className="w-full pl-10 pr-16 py-2 text-sm bg-[#F5F5F7] rounded-xl text-[#0B0B0B] placeholder:text-zinc-400 focus:bg-white focus:shadow-rupal-xs outline-none transition-all"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (searchQuery) setSearchQuery('');
+                    else setMobileSearchOpen(false);
+                  }}
+                  aria-label={searchQuery ? 'Clear search' : 'Close search'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-1 text-[11px] font-semibold text-zinc-500 hover:text-[#0B0B0B] cursor-pointer"
+                >
+                  {searchQuery ? 'Clear' : 'Done'}
+                </button>
+              </div>
+            </div>
+          )}
         </header>
 
-        {/* Main Workspace — balanced 12px side margin on mobile */}
-        <main className="flex-1 w-full max-w-[1200px] mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 lg:mt-3 pb-20 lg:pb-12">
+        {/* Main Workspace — balanced responsive gutters & safe-area bottom clearance */}
+        <main className="flex-1 min-w-0 w-full max-w-[1280px] mx-auto px-3 sm:px-5 lg:px-5 xl:px-8 py-3 sm:py-6 lg:mt-3 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-12">
           {platformSettings.maintenanceBanner && (
             <div className="mb-4 px-4 py-3 rounded-2xl bg-[#0B0B0B] text-white text-xs font-medium shadow-rupal-sm flex items-center justify-between gap-2">
               <span>{platformSettings.maintenanceBanner}</span>
@@ -2429,7 +2478,7 @@ export default function App() {
                 {/* Category Tabs + Role-Voice Filter Row */}
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center justify-between sm:justify-start gap-0.5 sm:gap-1 p-1 sm:p-1.5 bg-white rounded-2xl shadow-rupal-sm overflow-x-auto no-scrollbar w-full sm:w-auto sm:max-w-full">
+                    <div className="flex items-center justify-start gap-0.5 sm:gap-1 p-1 sm:p-1.5 bg-white rounded-2xl shadow-rupal-sm overflow-x-auto no-scrollbar w-full sm:w-auto sm:max-w-full">
                       {FEED_TABS.map((tab) => (
                         <button
                           key={tab.value}
@@ -3076,7 +3125,7 @@ export default function App() {
         </main>
 
         {/* Quiet Borderless Footer */}
-        <footer className="hidden lg:flex items-center justify-between px-8 py-6 text-xs text-zinc-500">
+        <footer className="hidden lg:flex flex-wrap items-center justify-between gap-2 px-5 xl:px-8 py-6 text-xs text-zinc-500">
           <span>Core Joint · Built and developed by Rupal Technologies Limited</span>
           <div className="flex items-center gap-4">
             <button
@@ -3148,7 +3197,7 @@ export default function App() {
           onClick={() => setMobileMenuOpen(false)}
         >
           <aside
-            className="w-72 max-w-[85vw] h-full bg-[#0B0B0B] text-white shadow-rupal-dark p-5 flex flex-col justify-between overflow-y-auto"
+            className="w-72 max-w-[85vw] h-full bg-[#0B0B0B] text-white shadow-rupal-dark p-5 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-[calc(1.25rem+env(safe-area-inset-bottom))] flex flex-col justify-between overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="space-y-5">

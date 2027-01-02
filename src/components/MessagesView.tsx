@@ -229,15 +229,15 @@ export function MessagesView({
       )}
 
       <div
-        className={`bg-white rounded-2xl sm:rounded-3xl shadow-rupal-md overflow-hidden grid md:grid-cols-12 min-h-[380px] ${
+        className={`bg-white rounded-2xl sm:rounded-3xl shadow-rupal-md overflow-hidden grid md:grid-cols-12 min-h-[340px] ${
           isSignedIn
-            ? 'h-[calc(100dvh-9.5rem)] lg:h-[calc(100dvh-10rem)]'
-            : 'h-[calc(100dvh-13.25rem)] lg:h-[calc(100dvh-12.5rem)]'
+            ? 'h-[calc(100dvh-9.25rem-env(safe-area-inset-bottom))] md:h-[calc(100dvh-9.5rem)] lg:h-[calc(100dvh-10.5rem)]'
+            : 'h-[calc(100dvh-12.5rem-env(safe-area-inset-bottom))] md:h-[calc(100dvh-13rem)] lg:h-[calc(100dvh-12.5rem)]'
         }`}
       >
         {/* Left Pane: Conversation List */}
         <aside
-          className={`md:col-span-4 flex flex-col bg-[#F5F5F7]/65 min-h-0 ${
+          className={`md:col-span-5 lg:col-span-4 flex flex-col bg-[#F5F5F7]/65 min-h-0 ${
             activeConversation ? 'hidden md:flex' : 'flex'
           }`}
         >
@@ -345,7 +345,7 @@ export function MessagesView({
 
         {/* Right Pane: Active Chat Thread */}
         <section
-          className={`md:col-span-8 flex flex-col min-h-0 bg-white ${
+          className={`md:col-span-7 lg:col-span-8 flex flex-col min-h-0 bg-white ${
             activeConversation ? 'flex' : 'hidden md:flex'
           }`}
         >
@@ -510,7 +510,7 @@ export function MessagesView({
               {/* Message Composer */}
               <form
                 onSubmit={handleSend}
-                className="p-3 sm:p-4 bg-white shadow-rupal-sm space-y-2 shrink-0"
+                className="p-2.5 sm:p-4 bg-white shadow-rupal-sm space-y-2 shrink-0"
               >
                 {showImageUrl && (
                   <div className="flex items-center gap-2">
@@ -576,7 +576,7 @@ export function MessagesView({
                     htmlFor="chat-file-upload"
                     aria-label="Attach document or file"
                     title="Send PDF, DOC, PPTX, XLSX, TXT, CSV, or image"
-                    className={`p-2.5 rounded-xl transition-colors shrink-0 cursor-pointer ${
+                    className={`p-2 sm:p-2.5 rounded-xl transition-colors shrink-0 cursor-pointer ${
                       attachment
                         ? 'bg-[#FDF2F4] text-[#B3001B]'
                         : 'bg-[#F5F5F7] text-zinc-600 hover:text-[#0B0B0B]'
@@ -588,7 +588,7 @@ export function MessagesView({
                     type="button"
                     onClick={() => setShowImageUrl((prev) => !prev)}
                     aria-label="Attach image URL"
-                    className={`p-2.5 rounded-xl transition-colors shrink-0 cursor-pointer ${
+                    className={`p-2 sm:p-2.5 rounded-xl transition-colors shrink-0 cursor-pointer ${
                       showImageUrl
                         ? 'bg-[#FDF2F4] text-[#B3001B]'
                         : 'bg-[#F5F5F7] text-zinc-600 hover:text-[#0B0B0B]'
@@ -631,7 +631,7 @@ export function MessagesView({
           onClick={() => setPickerOpen(false)}
         >
           <div
-            className="w-full max-w-md bg-white rounded-3xl shadow-rupal-lg p-5 space-y-4 max-h-[82dvh] flex flex-col"
+            className="w-full max-w-md bg-white rounded-2xl sm:rounded-3xl shadow-rupal-lg p-4 sm:p-5 space-y-4 max-h-[85dvh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -655,7 +655,7 @@ export function MessagesView({
                 className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#F5F5F7] outline-none focus:bg-white focus:shadow-rupal-xs"
               />
             </div>
-            <div className="overflow-y-auto space-y-2 pr-0.5 flex-1">
+            <div className="overflow-y-auto space-y-2 pr-0.5 flex-1 min-h-0">
               {pickerMembers.length === 0 ? (
                 <p className="text-xs text-zinc-500 text-center py-8">No matching members found.</p>
               ) : (
